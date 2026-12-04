@@ -4,6 +4,9 @@ import {
   BanIcon,
   CheckCheckIcon,
   CheckCircle2Icon,
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
   PackageCheckIcon,
   PencilIcon,
   PlusIcon,
@@ -22,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { WhatsAppFallbackDialog } from "@/components/whatsapp-fallback-dialog";
 import {
   api,
   customerQueryKeys,
@@ -51,6 +55,7 @@ import {
   FULFILMENT_LABELS,
   PAYMENT_METHOD_LABELS,
 } from "@/lib/labels";
+import { useWhatsAppCopy } from "@/lib/use-whatsapp-copy";
 import { ErrorBanner } from "@/routes/menu/form-controls";
 
 import { canPerformOrderAction } from "../../../shared/stock-logic";
@@ -346,6 +351,10 @@ interface OrderHeaderActionsProps {
   order: OrderDetail;
   hasUnpacked: boolean;
   isBusy: boolean;
+  canCopyWhatsApp: boolean;
+  copied: boolean;
+  whatsappUrl: string | null;
+  onCopyWhatsApp: () => void;
   onPackAll: () => void;
   onOpenComplete: () => void;
   onReopen: () => void;
@@ -358,6 +367,10 @@ const OrderHeaderActions = ({
   order,
   hasUnpacked,
   isBusy,
+  canCopyWhatsApp,
+  copied,
+  whatsappUrl,
+  onCopyWhatsApp,
   onPackAll,
   onOpenComplete,
   onReopen,
@@ -373,6 +386,34 @@ const OrderHeaderActions = ({
 
   return (
     <div className="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={!canCopyWhatsApp}
+        onClick={onCopyWhatsApp}
+      >
+        {copied ? (
+          <>
+            <CheckIcon className="size-4 text-emerald-600" />
+            Copied
+          </>
+        ) : (
+          <>
+            <CopyIcon className="size-4" />
+            Copy for WhatsApp
+          </>
+        )}
+      </Button>
+
+      {whatsappUrl === null ? null : (
+        <Button asChild variant="outline">
+          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+            <ExternalLinkIcon className="size-4" />
+            Open in WhatsApp
+          </a>
+        </Button>
+      )}
+
       {canPack && hasUnpacked ? (
         <Button
           type="button"
@@ -468,6 +509,16 @@ export const OrderDetailPage = () => {
   const [negativeWarnings, setNegativeWarnings] = useState<
     NegativeStockWarningItem[]
   >([]);
+
+  const {
+    copiedOrderId,
+    fallback: copyFallback,
+    isSettingsReady,
+    settingsError,
+    clearFallback,
+    copyOrder,
+    getWhatsAppUrl,
+  } = useWhatsAppCopy();
 
   const orderQuery = useQuery({
     queryKey: orderQueryKeys.detail(orderId),
@@ -844,6 +895,7 @@ export const OrderDetailPage = () => {
   const packedLines = order.lines.filter((line) => line.packedAt !== null);
   const unpackedLines = order.lines.filter((line) => line.packedAt === null);
   const canPack = canPerformOrderAction(order.derivedStatus, "pack_line");
+  const whatsappUrl = getWhatsAppUrl(order);
 
   const isAnyActionPending =
     toggleLinePackMutation.isPending ||
@@ -885,6 +937,12 @@ export const OrderDetailPage = () => {
           order={order}
           hasUnpacked={unpackedLines.length > 0}
           isBusy={isAnyActionPending}
+          canCopyWhatsApp={isSettingsReady}
+          copied={copiedOrderId === order.id}
+          whatsappUrl={whatsappUrl}
+          onCopyWhatsApp={() => {
+            void copyOrder(order);
+          }}
           onPackAll={() => {
             packAllMutation.mutate(order.updatedAt);
           }}
@@ -907,6 +965,7 @@ export const OrderDetailPage = () => {
       </div>
 
       <ErrorBanner message={actionError} />
+      <ErrorBanner message={settingsError} />
 
       <NegativeStockBanner
         warnings={negativeWarnings}
@@ -1079,6 +1138,8 @@ export const OrderDetailPage = () => {
           }}
         />
       ) : null}
+
+      <WhatsAppFallbackDialog fallback={copyFallback} onClose={clearFallback} />
     </div>
   );
 };

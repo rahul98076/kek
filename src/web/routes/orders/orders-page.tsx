@@ -16,6 +16,8 @@ import {
   ArrowUpIcon,
   BanIcon,
   CheckCircle2Icon,
+  CheckIcon,
+  CopyIcon,
   EyeIcon,
   IndianRupeeIcon,
   PackageCheckIcon,
@@ -37,6 +39,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { WhatsAppFallbackDialog } from "@/components/whatsapp-fallback-dialog";
 import {
   api,
   customerQueryKeys,
@@ -58,6 +61,7 @@ import {
   FULFILMENT_LABELS,
   PAYMENT_STATUS_LABELS,
 } from "@/lib/labels";
+import { useWhatsAppCopy } from "@/lib/use-whatsapp-copy";
 import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
 import {
@@ -162,6 +166,9 @@ const SortIndicator = ({
 
 interface OrderRowActionsProps {
   order: OrderSummary;
+  canCopyWhatsApp: boolean;
+  copiedOrderId: number | null;
+  onCopyWhatsApp: (order: OrderSummary) => void;
   onPackAll: (order: OrderSummary) => void;
   onRequestComplete: (order: OrderSummary) => void;
   onAddPayment: (order: OrderSummary) => void;
@@ -171,6 +178,9 @@ interface OrderRowActionsProps {
 
 const OrderRowActions = ({
   order,
+  canCopyWhatsApp,
+  copiedOrderId,
+  onCopyWhatsApp,
   onPackAll,
   onRequestComplete,
   onAddPayment,
@@ -180,6 +190,7 @@ const OrderRowActions = ({
   const hasUnpacked = order.lines.some((line) => line.packedAt === null);
   const canPack = canPerformOrderAction(order.derivedStatus, "pack_all");
   const canComplete = canPerformOrderAction(order.derivedStatus, "complete");
+  const isCopied = copiedOrderId === order.id;
 
   return (
     <div className="flex items-center gap-1">
@@ -195,6 +206,23 @@ const OrderRowActions = ({
         >
           <PencilIcon className="size-4" />
         </Link>
+      </Button>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        disabled={!canCopyWhatsApp}
+        title={isCopied ? "Copied" : "Copy for WhatsApp"}
+        aria-label={`Copy WhatsApp summary for ${order.orderNo}`}
+        onClick={() => {
+          onCopyWhatsApp(order);
+        }}
+      >
+        {isCopied ? (
+          <CheckIcon className="size-4 text-emerald-600" />
+        ) : (
+          <CopyIcon className="size-4" />
+        )}
       </Button>
       {canPack && hasUnpacked ? (
         <Button
@@ -297,6 +325,9 @@ const SORT_COLUMN_LABELS = new Map<string, string>([
 ]);
 
 const buildOrderColumns = (
+  canCopyWhatsApp: boolean,
+  copiedOrderId: number | null,
+  onCopyWhatsApp: (order: OrderSummary) => void,
   onPackAll: (order: OrderSummary) => void,
   onRequestComplete: (order: OrderSummary) => void,
   onAddPayment: (order: OrderSummary) => void,
@@ -430,6 +461,9 @@ const buildOrderColumns = (
       cell: (info) => (
         <OrderRowActions
           order={info.row.original}
+          canCopyWhatsApp={canCopyWhatsApp}
+          copiedOrderId={copiedOrderId}
+          onCopyWhatsApp={onCopyWhatsApp}
           onPackAll={onPackAll}
           onRequestComplete={onRequestComplete}
           onAddPayment={onAddPayment}
@@ -716,6 +750,15 @@ export const OrdersPage = () => {
     NegativeStockWarningItem[]
   >([]);
 
+  const {
+    copiedOrderId,
+    fallback: copyFallback,
+    isSettingsReady,
+    settingsError,
+    clearFallback,
+    copyOrder,
+  } = useWhatsAppCopy();
+
   const invalidateRelated = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
@@ -785,6 +828,11 @@ export const OrdersPage = () => {
   const columns = useMemo(
     () =>
       buildOrderColumns(
+        isSettingsReady,
+        copiedOrderId,
+        (order) => {
+          void copyOrder(order);
+        },
         (order) => {
           mutatePackAll(order);
         },
@@ -801,7 +849,14 @@ export const OrdersPage = () => {
         },
         isActionPending
       ),
-    [isActionPending, mutatePackAll, mutateRestore]
+    [
+      copiedOrderId,
+      copyOrder,
+      isActionPending,
+      isSettingsReady,
+      mutatePackAll,
+      mutateRestore,
+    ]
   );
 
   const table = useTable(
@@ -1038,7 +1093,7 @@ export const OrdersPage = () => {
         </CardContent>
       </Card>
 
-      <ErrorBanner message={actionError} />
+      <ErrorBanner message={actionError ?? settingsError} />
       <NegativeStockBanner
         warnings={negativeWarnings}
         onDismiss={() => {
@@ -1272,6 +1327,11 @@ export const OrdersPage = () => {
                       </span>
                       <OrderRowActions
                         order={order}
+                        canCopyWhatsApp={isSettingsReady}
+                        copiedOrderId={copiedOrderId}
+                        onCopyWhatsApp={(target) => {
+                          void copyOrder(target);
+                        }}
                         onPackAll={(target) => {
                           mutatePackAll(target);
                         }}
@@ -1327,6 +1387,8 @@ export const OrdersPage = () => {
           cancelMutation.mutate({ order, returnStock });
         }}
       />
+
+      <WhatsAppFallbackDialog fallback={copyFallback} onClose={clearFallback} />
     </div>
   );
 };

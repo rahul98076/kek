@@ -1,14 +1,8 @@
 import type { StockUnit } from "../../shared/domain";
+import { formatQuantity } from "../../shared/format";
 import { todayInKolkata } from "../../shared/order-logic";
 
-const inrFormatter = new Intl.NumberFormat("en-IN", {
-  maximumFractionDigits: 0,
-});
-
-const kgFormatter = new Intl.NumberFormat("en-IN", {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
+export { formatQuantity, formatRupees } from "../../shared/format";
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
@@ -33,23 +27,6 @@ const dateTimeFormatter = new Intl.DateTimeFormat("en-IN", {
 });
 
 const ISO_DATE_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
-
-export const formatRupees = (amount: number): string =>
-  amount < 0
-    ? `-Rs. ${inrFormatter.format(Math.abs(amount))}`
-    : `Rs. ${inrFormatter.format(amount)}`;
-
-/**
- * Formats weights and counts for display (DESIGN.md 6.1):
- * grams of 1000 or more (by magnitude) show as kg with up to 2 decimals.
- */
-export const formatQuantity = (quantity: number, unit: StockUnit): string => {
-  if (unit === "g" && Math.abs(quantity) >= 1000) {
-    return `${kgFormatter.format(quantity / 1000)} kg`;
-  }
-
-  return `${inrFormatter.format(quantity)} ${unit}`;
-};
 
 export const formatSignedQuantity = (
   delta: number,

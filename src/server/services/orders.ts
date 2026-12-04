@@ -44,6 +44,7 @@ export interface HydratedOrderLine {
   unitPrice: number;
   isEggless: boolean;
   isCustomBox: boolean;
+  isBox: boolean;
   notes: string | null;
   packedAt: number | null;
   sortOrder: number;
@@ -230,6 +231,33 @@ export const hydrateOrdersByIds = (
 
   const lineIds = lineRows.map((line) => line.id);
 
+  const variantIds = [
+    ...new Set(
+      lineRows
+        .map((line) => line.variantId)
+        .filter((id): id is number => id !== null)
+    ),
+  ];
+
+  const boxVariantRows =
+    variantIds.length === 0
+      ? []
+      : db
+          .select({
+            variantId: variants.id,
+            category: products.category,
+          })
+          .from(variants)
+          .innerJoin(products, eq(variants.productId, products.id))
+          .where(inArray(variants.id, variantIds))
+          .all();
+
+  const boxVariantIds = new Set(
+    boxVariantRows
+      .filter((row) => row.category === "box")
+      .map((row) => row.variantId)
+  );
+
   const componentRows =
     lineIds.length === 0
       ? []
@@ -269,6 +297,13 @@ export const hydrateOrdersByIds = (
 
   for (const line of lineRows) {
     const list = linesByOrder.get(line.orderId) ?? [];
+    const lineComponents = componentsByLine.get(line.id) ?? [];
+
+    const isBox =
+      line.isCustomBox ||
+      (line.variantId !== null && boxVariantIds.has(line.variantId)) ||
+      lineComponents.length > 1;
+
     list.push({
       id: line.id,
       variantId: line.variantId,
@@ -277,10 +312,11 @@ export const hydrateOrdersByIds = (
       unitPrice: line.unitPrice,
       isEggless: line.isEggless,
       isCustomBox: line.isCustomBox,
+      isBox,
       notes: line.notes,
       packedAt: line.packedAt === null ? null : line.packedAt.getTime(),
       sortOrder: line.sortOrder,
-      components: componentsByLine.get(line.id) ?? [],
+      components: lineComponents,
     });
     linesByOrder.set(line.orderId, list);
   }
