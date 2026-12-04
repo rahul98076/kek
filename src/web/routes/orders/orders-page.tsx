@@ -208,6 +208,24 @@ const OrderRowActions = ({
   </div>
 );
 
+const DUE_SLOT_RANK = new Map<string, string>([
+  ["morning", "1"],
+  ["afternoon", "2"],
+  ["evening", "3"],
+  ["night", "4"],
+]);
+
+const dueSortKey = (row: OrderSummary): string => {
+  const slot = row.dueSlot?.trim().toLowerCase() ?? "";
+
+  const slotRank =
+    slot.length === 0 ? "0" : (DUE_SLOT_RANK.get(slot) ?? `5-${slot}`);
+
+  const timeKey = row.dueTime ?? "99:99";
+
+  return `${row.dueOn}|${slotRank}|${timeKey}`;
+};
+
 const SORT_COLUMN_LABELS = new Map<string, string>([
   ["orderNo", "Order no"],
   ["customer", "Customer"],
@@ -261,22 +279,19 @@ const buildOrderColumns = (
         </span>
       ),
     }),
-    columnHelper.accessor(
-      (row) => `${row.dueOn} ${row.dueTime ?? ""} ${row.dueSlot ?? ""}`,
-      {
-        id: "dueOn",
-        header: "Due",
-        cell: (info) => {
-          const row = info.row.original;
+    columnHelper.accessor(dueSortKey, {
+      id: "dueOn",
+      header: "Due",
+      cell: (info) => {
+        const row = info.row.original;
 
-          return (
-            <span className="text-xs whitespace-nowrap">
-              {formatDueSchedule(row.dueOn, row.dueTime, row.dueSlot)}
-            </span>
-          );
-        },
-      }
-    ),
+        return (
+          <span className="text-xs whitespace-nowrap">
+            {formatDueSchedule(row.dueOn, row.dueTime, row.dueSlot)}
+          </span>
+        );
+      },
+    }),
     columnHelper.accessor("itemsSummary", {
       header: "Items",
       cell: (info) => (
@@ -958,6 +973,15 @@ export const OrdersPage = () => {
           orderNo={paymentTarget.orderNo}
           defaultBalance={paymentTarget.money.balance}
           payment={null}
+          orderUpdatedAt={paymentTarget.updatedAt}
+          onConflict={() => {
+            setActionError(
+              "This order was changed on another device. Reloading latest orders."
+            );
+            void queryClient.invalidateQueries({
+              queryKey: orderQueryKeys.all,
+            });
+          }}
         />
       )}
     </div>

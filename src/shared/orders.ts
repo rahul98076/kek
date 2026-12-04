@@ -102,6 +102,12 @@ export const orderLineInputSchema = z
           path: ["components"],
         });
       }
+    } else if (line.components !== undefined && line.components.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Menu items and boxes need at least one component",
+        path: ["components"],
+      });
     }
   });
 

@@ -274,10 +274,16 @@ export const OrderDetailPage = () => {
   });
 
   const deletePaymentMutation = useMutation({
-    mutationFn: async (paymentId: number) => {
+    mutationFn: async ({
+      paymentId,
+      orderUpdatedAt,
+    }: {
+      paymentId: number;
+      orderUpdatedAt: number;
+    }) => {
       const res = await api.api.orders[":id"].payments[":paymentId"].$delete({
         param: { id: String(orderId), paymentId: String(paymentId) },
-        query: {},
+        query: { orderUpdatedAt: String(orderUpdatedAt) },
       });
 
       if (!res.ok) {
@@ -528,7 +534,10 @@ export const OrderDetailPage = () => {
                       aria-label="Delete payment"
                       disabled={deletePaymentMutation.isPending}
                       onClick={() => {
-                        deletePaymentMutation.mutate(payment.id);
+                        deletePaymentMutation.mutate({
+                          paymentId: payment.id,
+                          orderUpdatedAt: order.updatedAt,
+                        });
                       }}
                     >
                       <Trash2Icon className="size-4" />
@@ -549,6 +558,13 @@ export const OrderDetailPage = () => {
           orderNo={order.orderNo}
           defaultBalance={order.money.balance}
           payment={editingPayment}
+          orderUpdatedAt={order.updatedAt}
+          onConflict={() => {
+            setActionError(
+              "This order was changed on another device. Reloading latest version."
+            );
+            void invalidateRelated();
+          }}
         />
       ) : null}
 

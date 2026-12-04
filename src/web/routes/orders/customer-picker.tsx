@@ -66,6 +66,15 @@ export const CustomerPicker = ({
           return true;
         }
 
+        if (
+          customer.altPhone !== null &&
+          (customer.altPhone.toLowerCase().includes(lower) ||
+            (digits !== null &&
+              customer.altPhone.replaceAll(/\D/gu, "").includes(digits)))
+        ) {
+          return true;
+        }
+
         return false;
       })
       .slice(0, 8);

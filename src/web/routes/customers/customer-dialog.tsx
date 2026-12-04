@@ -74,9 +74,36 @@ export const CustomerDialog = ({
         return data.customer.id;
       }
 
+      const patchPayload: Record<string, string | null> = {};
+      const nextName = name.trim();
+      const nextPhone = phone.trim() || null;
+      const nextAltPhone = altPhone.trim() || null;
+      const nextAddress = address.trim() || null;
+      const nextNotes = notes.trim() || null;
+
+      if (nextName !== customer.name) {
+        patchPayload.name = nextName;
+      }
+
+      if (nextPhone !== customer.phone) {
+        patchPayload.phone = nextPhone;
+      }
+
+      if (nextAltPhone !== customer.altPhone) {
+        patchPayload.altPhone = nextAltPhone;
+      }
+
+      if (nextAddress !== customer.address) {
+        patchPayload.address = nextAddress;
+      }
+
+      if (nextNotes !== customer.notes) {
+        patchPayload.notes = nextNotes;
+      }
+
       const res = await api.api.customers[":id"].$patch({
         param: { id: String(customer.id) },
-        json: payload,
+        json: patchPayload,
       });
 
       if (!res.ok) {

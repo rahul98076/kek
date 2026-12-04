@@ -322,6 +322,7 @@ interface OrderCustomerScheduleCardProps {
   dueOn: string;
   dueTime: string;
   dueSlot: string;
+  initialDueSlot: string;
   disabled: boolean;
   onSelectCustomer: (customer: CustomerListItem | null) => void;
   onToggleNewCustomer: (creating: boolean, initialQuery?: string) => void;
@@ -345,6 +346,7 @@ const OrderCustomerScheduleCard = ({
   dueOn,
   dueTime,
   dueSlot,
+  initialDueSlot,
   disabled,
   onSelectCustomer,
   onToggleNewCustomer,
@@ -449,9 +451,9 @@ const OrderCustomerScheduleCard = ({
             }}
           >
             <option value="">No slot</option>
-            {dueSlot.length > 0 &&
-            !DUE_SLOT_OPTIONS.some((option) => option === dueSlot) ? (
-              <option value={dueSlot}>{dueSlot}</option>
+            {initialDueSlot.length > 0 &&
+            !DUE_SLOT_OPTIONS.some((option) => option === initialDueSlot) ? (
+              <option value={initialDueSlot}>{initialDueSlot}</option>
             ) : null}
             {DUE_SLOT_OPTIONS.map((option) => (
               <option key={option} value={option}>
@@ -1028,6 +1030,7 @@ const OrderFormContent = ({
             dueOn={dueOn}
             dueTime={dueTime}
             dueSlot={dueSlot}
+            initialDueSlot={initial.dueSlot}
             disabled={isCancelled}
             onSelectCustomer={handleSelectCustomer}
             onToggleNewCustomer={handleToggleNewCustomer}
@@ -1055,7 +1058,24 @@ const OrderFormContent = ({
             deliveryFee={deliveryFee}
             deliveryFeeMode={deliveryFeeMode}
             disabled={isCancelled}
-            onChangeFulfilment={setFulfilment}
+            onChangeFulfilment={(nextFulfilment) => {
+              setFulfilment(nextFulfilment);
+
+              if (
+                nextFulfilment === "delivery" &&
+                !deliveryAddressEdited &&
+                deliveryAddress.trim().length === 0
+              ) {
+                const customerAddress = isCreatingNewCustomer
+                  ? newCustomer.address
+                  : (customers.find((item) => item.id === selectedCustomerId)
+                      ?.address ?? "");
+
+                if (customerAddress.trim().length > 0) {
+                  setDeliveryAddress(customerAddress);
+                }
+              }
+            }}
             onChangeAddress={(next) => {
               setDeliveryAddress(next);
               setDeliveryAddressEdited(next.trim().length > 0);

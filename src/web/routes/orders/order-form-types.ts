@@ -336,10 +336,13 @@ const validateDraftLines = (
       return { ok: false, error: "Every custom item needs a name" };
     }
 
-    if (line.isCustomBox && line.components.length === 0) {
+    if (
+      (line.isCustomBox || line.variantId !== null) &&
+      line.components.length === 0
+    ) {
       return {
         ok: false,
-        error: `Custom box "${trimmedName || "Custom Box"}" needs at least one component`,
+        error: `"${trimmedName || "Item"}" needs at least one component`,
       };
     }
 
@@ -557,7 +560,9 @@ export const buildValidatedOrderPayload = (
           : null,
       deliveryFee: moneyResult.deliveryFee,
       deliveryFeeMode:
-        isDelivery && moneyResult.deliveryFee !== null
+        isDelivery &&
+        moneyResult.deliveryFee !== null &&
+        moneyResult.deliveryFee > 0
           ? state.deliveryFeeMode
           : null,
       discount: moneyResult.discount,
