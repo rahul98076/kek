@@ -11,6 +11,7 @@ import type {
   FulfilmentType,
   PaymentMethod,
 } from "../../../shared/domain";
+import { isValidIsoDate } from "../../../shared/menu";
 import { formatVariantSnapshotName } from "../../../shared/order-logic";
 
 export interface DraftComponent {
@@ -27,6 +28,7 @@ export interface DraftLine {
   nameSnapshot: string;
   quantity: number;
   unitPrice: number;
+  unitPriceText: string;
   isEggless: boolean;
   isCustomBox: boolean;
   notes: string;
@@ -92,6 +94,7 @@ export const createLineFromVariant = (
   ),
   quantity: 1,
   unitPrice: variant.price,
+  unitPriceText: String(variant.price),
   isEggless: variant.isEggless,
   isCustomBox: false,
   notes: "",
@@ -109,6 +112,7 @@ export const createCustomBoxLine = (): DraftLine => ({
   nameSnapshot: "Custom Box",
   quantity: 1,
   unitPrice: 0,
+  unitPriceText: "0",
   isEggless: false,
   isCustomBox: true,
   notes: "",
@@ -126,6 +130,7 @@ export const createCustomBoxFromTemplate = (
   nameSnapshot: `Custom ${product.name} (${variant.label})`,
   quantity: 1,
   unitPrice: variant.price,
+  unitPriceText: String(variant.price),
   isEggless: variant.isEggless,
   isCustomBox: true,
   notes: "",
@@ -143,6 +148,7 @@ export const createCustomItemLine = (): DraftLine => ({
   nameSnapshot: "",
   quantity: 1,
   unitPrice: 0,
+  unitPriceText: "0",
   isEggless: false,
   isCustomBox: false,
   notes: "",
@@ -154,24 +160,47 @@ export interface EgglessSwapResult {
   swappedCount: number;
 }
 
+export const buildEgglessCounterpartMap = (
+  stockItems: readonly StockItem[]
+): Map<number, number> => {
+  const byId = new Map(stockItems.map((item) => [item.id, item]));
+  const egglessTargetByRegularId = new Map<number, number>();
+
+  for (const item of stockItems) {
+    if (item.egglessCounterpartId === null) {
+      continue;
+    }
+
+    const counterpart = byId.get(item.egglessCounterpartId);
+
+    if (counterpart === undefined) {
+      continue;
+    }
+
+    if (!item.isEggless && counterpart.isEggless) {
+      egglessTargetByRegularId.set(item.id, counterpart.id);
+    } else if (item.isEggless && !counterpart.isEggless) {
+      egglessTargetByRegularId.set(counterpart.id, item.id);
+    }
+  }
+
+  return egglessTargetByRegularId;
+};
+
 export const applyEgglessSwap = (
   components: readonly DraftComponent[],
-  stockItemMap: ReadonlyMap<number, StockItem>
+  egglessTargetByRegularId: ReadonlyMap<number, number>
 ): EgglessSwapResult => {
   const merged = new Map<number, number>();
   const order: number[] = [];
   let swappedCount = 0;
 
   for (const component of components) {
-    const item = stockItemMap.get(component.stockItemId);
+    const egglessId = egglessTargetByRegularId.get(component.stockItemId);
     let targetId = component.stockItemId;
 
-    if (
-      item !== undefined &&
-      !item.isEggless &&
-      item.egglessCounterpartId !== null
-    ) {
-      targetId = item.egglessCounterpartId;
+    if (egglessId !== undefined) {
+      targetId = egglessId;
       swappedCount += 1;
     }
 
@@ -221,6 +250,7 @@ export const hydrateDraftLinesFromOrder = (
       nameSnapshot: line.nameSnapshot,
       quantity: line.quantity,
       unitPrice: line.unitPrice,
+      unitPriceText: String(line.unitPrice),
       isEggless: line.isEggless,
       isCustomBox: line.isCustomBox,
       notes: line.notes ?? "",
@@ -346,11 +376,20 @@ const validateDraftLines = (
       };
     }
 
+    const parsedUnitPrice = parseOptionalNonNegInt(line.unitPriceText);
+
+    if (parsedUnitPrice === null) {
+      return {
+        ok: false,
+        error: `Unit price for "${trimmedName || "item"}" must be a whole number of rupees (0 or more)`,
+      };
+    }
+
     const item: ValidatedOrderPayload["lines"][number] = {
       variantId: line.variantId,
       nameSnapshot: trimmedName,
       quantity: line.quantity,
-      unitPrice: line.unitPrice,
+      unitPrice: parsedUnitPrice,
       isEggless: line.isEggless,
       isCustomBox: line.isCustomBox,
       notes: line.notes.trim() || null,
@@ -511,6 +550,14 @@ export const buildValidatedOrderPayload = (
 
   if (!customerResult.ok) {
     return customerResult;
+  }
+
+  if (!isValidIsoDate(state.placedOn)) {
+    return { ok: false, error: "Placed date is required" };
+  }
+
+  if (!isValidIsoDate(state.dueOn)) {
+    return { ok: false, error: "Due date is required" };
   }
 
   const seasonResult = parseSeasonField(state.seasonId);

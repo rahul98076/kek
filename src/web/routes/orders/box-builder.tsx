@@ -14,7 +14,10 @@ import { formatQuantity, formatRupees } from "@/lib/format";
 import { NativeSelect } from "@/routes/menu/form-controls";
 
 import { splitGrams, suggestCustomBoxPrice } from "../../../shared/money";
-import { applyEgglessSwap } from "./order-form-types";
+import {
+  applyEgglessSwap,
+  buildEgglessCounterpartMap,
+} from "./order-form-types";
 import type { DraftComponent } from "./order-form-types";
 
 interface BoxBuilderProps {
@@ -53,18 +56,17 @@ export const BoxBuilder = ({
     [stockItems, usedIds]
   );
 
+  const egglessCounterpartMap = useMemo(
+    () => buildEgglessCounterpartMap(stockItems),
+    [stockItems]
+  );
+
   const canEgglessSwap = useMemo(
     () =>
-      components.some((component) => {
-        const item = stockMap.get(component.stockItemId);
-
-        return (
-          item !== undefined &&
-          !item.isEggless &&
-          item.egglessCounterpartId !== null
-        );
-      }),
-    [components, stockMap]
+      components.some((component) =>
+        egglessCounterpartMap.has(component.stockItemId)
+      ),
+    [components, egglessCounterpartMap]
   );
 
   const gramComponentCount = useMemo(
@@ -94,7 +96,7 @@ export const BoxBuilder = ({
   };
 
   const handleEgglessSwap = () => {
-    const result = applyEgglessSwap(components, stockMap);
+    const result = applyEgglessSwap(components, egglessCounterpartMap);
     onChangeComponents(result.components);
     setFeedback(
       result.swappedCount > 0

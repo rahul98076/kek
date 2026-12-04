@@ -25,6 +25,7 @@ import {
   createCustomBoxLine,
   createCustomItemLine,
   createLineFromVariant,
+  parseOptionalNonNegInt,
 } from "./order-form-types";
 import type { DraftLine } from "./order-form-types";
 
@@ -400,20 +401,25 @@ const SingleLineCard = ({
           </Label>
           <Input
             id={`${line.key}-price`}
-            type="number"
-            min={0}
-            step={1}
+            type="text"
+            inputMode="numeric"
             disabled={lockPrices}
-            value={line.unitPrice}
+            value={line.unitPriceText}
             onChange={(event) => {
-              const parsed = Math.max(
-                0,
-                Math.trunc(Number(event.target.value) || 0)
-              );
-
-              onUpdate({ ...line, unitPrice: parsed });
+              const raw = event.target.value;
+              const parsed = parseOptionalNonNegInt(raw);
+              onUpdate({
+                ...line,
+                unitPriceText: raw,
+                unitPrice: parsed ?? 0,
+              });
             }}
           />
+          {parseOptionalNonNegInt(line.unitPriceText) === null ? (
+            <p className="text-destructive text-xs">
+              Enter a whole number of rupees
+            </p>
+          ) : null}
         </div>
 
         <div className="col-span-2 space-y-1">
@@ -443,7 +449,11 @@ const SingleLineCard = ({
           }}
           onApplySuggestedPrice={(suggestedPrice) => {
             if (!lockPrices) {
-              onUpdate({ ...line, unitPrice: suggestedPrice });
+              onUpdate({
+                ...line,
+                unitPrice: suggestedPrice,
+                unitPriceText: String(suggestedPrice),
+              });
             }
           }}
         />

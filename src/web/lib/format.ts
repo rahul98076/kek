@@ -1,4 +1,5 @@
 import type { StockUnit } from "../../shared/domain";
+import { todayInKolkata } from "../../shared/order-logic";
 
 const inrFormatter = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 0,
@@ -13,6 +14,12 @@ const shortDateFormatter = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
   month: "short",
   year: "numeric",
+  timeZone: "UTC",
+});
+
+const dayMonthFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
   timeZone: "UTC",
 });
 
@@ -57,6 +64,25 @@ export const formatShortDate = (isoDate: string): string => {
   );
 
   return shortDateFormatter.format(date);
+};
+
+export const formatCompactDate = (isoDate: string): string => {
+  const match = ISO_DATE_RE.exec(isoDate);
+
+  if (match?.groups === undefined) {
+    return isoDate;
+  }
+
+  const year = Number(match.groups.year);
+  const currentYear = Number(todayInKolkata().slice(0, 4));
+
+  const date = new Date(
+    Date.UTC(year, Number(match.groups.month) - 1, Number(match.groups.day))
+  );
+
+  return year === currentYear
+    ? dayMonthFormatter.format(date)
+    : shortDateFormatter.format(date);
 };
 
 export const formatDueSchedule = (

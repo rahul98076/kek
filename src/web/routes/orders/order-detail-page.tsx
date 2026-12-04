@@ -34,6 +34,7 @@ import {
 } from "@/lib/api";
 import type { OrderDetail, OrderPayment } from "@/lib/api";
 import {
+  formatCompactDate,
   formatComponent,
   formatDueSchedule,
   formatRupees,
@@ -504,7 +505,7 @@ export const OrderDetailPage = () => {
                       {formatRupees(payment.amount)}{" "}
                       <span className="text-muted-foreground font-normal">
                         · {PAYMENT_METHOD_LABELS[payment.method]} ·{" "}
-                        {formatShortDate(payment.paidOn)}
+                        {formatCompactDate(payment.paidOn)}
                       </span>
                     </div>
                     {hasText(payment.note) ? (

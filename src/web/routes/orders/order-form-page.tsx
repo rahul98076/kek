@@ -985,7 +985,7 @@ const OrderFormContent = ({
     duplicateCheckMutation.isPending || saveMutation.isPending;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6">
       <div className="space-y-1">
         <Link
           to={

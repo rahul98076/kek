@@ -22,7 +22,7 @@ import {
   readApiErrorDetails,
 } from "@/lib/api";
 import type { OrderDetail, OrderPayment } from "@/lib/api";
-import { formatRupees, formatShortDate } from "@/lib/format";
+import { formatCompactDate, formatRupees } from "@/lib/format";
 import { PAYMENT_METHOD_LABELS } from "@/lib/labels";
 import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
@@ -113,7 +113,7 @@ const DraftPaymentRow = ({
             {formatRupees(parsedAmount)}{" "}
             <span className="text-muted-foreground font-normal">
               · {PAYMENT_METHOD_LABELS[payment.method]} ·{" "}
-              {formatShortDate(payment.paidOn)}
+              {formatCompactDate(payment.paidOn)}
             </span>
           </div>
           {trimmedNote.length > 0 ? (
@@ -349,7 +349,7 @@ export const OrderPaymentsSection = ({
                       {formatRupees(payment.amount)}{" "}
                       <span className="text-muted-foreground font-normal">
                         · {PAYMENT_METHOD_LABELS[payment.method]} ·{" "}
-                        {formatShortDate(payment.paidOn)}
+                        {formatCompactDate(payment.paidOn)}
                       </span>
                     </div>
                     {payment.note !== null && payment.note.length > 0 ? (
