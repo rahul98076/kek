@@ -94,9 +94,9 @@ export const todayInKolkata = (now: Date = new Date()): string => {
 };
 
 /**
- * Subtracts `days` calendar days from a YYYY-MM-DD date string.
+ * Adds `days` calendar days to a YYYY-MM-DD date string (negative values subtract).
  */
-export const subtractDaysIso = (isoDate: string, days: number): string => {
+export const addDaysIso = (isoDate: string, days: number): string => {
   const match = ISO_DATE_PARTS_RE.exec(isoDate);
 
   if (match?.groups === undefined) {
@@ -106,7 +106,7 @@ export const subtractDaysIso = (isoDate: string, days: number): string => {
   const year = Number(match.groups.year);
   const month = Number(match.groups.month);
   const day = Number(match.groups.day);
-  const date = new Date(Date.UTC(year, month - 1, day - days));
+  const date = new Date(Date.UTC(year, month - 1, day + days));
 
   const outYear = String(date.getUTCFullYear()).padStart(4, "0");
   const outMonth = String(date.getUTCMonth() + 1).padStart(2, "0");
@@ -114,6 +114,12 @@ export const subtractDaysIso = (isoDate: string, days: number): string => {
 
   return `${outYear}-${outMonth}-${outDay}`;
 };
+
+/**
+ * Subtracts `days` calendar days from a YYYY-MM-DD date string.
+ */
+export const subtractDaysIso = (isoDate: string, days: number): string =>
+  addDaysIso(isoDate, -days);
 
 export interface VariantQuantityLine {
   variantId: number | null;
