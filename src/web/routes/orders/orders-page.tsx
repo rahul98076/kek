@@ -50,6 +50,7 @@ import {
   prepQueryKeys,
   readApiError,
   readApiErrorDetails,
+  reportQueryKeys,
   stockQueryKeys,
 } from "@/lib/api";
 import type {
@@ -776,6 +777,7 @@ export const OrdersPage = () => {
       queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
       queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
       queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: reportQueryKeys.all }),
     ]);
   };
 
@@ -1401,6 +1403,9 @@ export const OrdersPage = () => {
           );
           void queryClient.invalidateQueries({
             queryKey: orderQueryKeys.all,
+          });
+          void queryClient.invalidateQueries({
+            queryKey: reportQueryKeys.all,
           });
         }}
         onConfirmComplete={(order, packRemaining) => {

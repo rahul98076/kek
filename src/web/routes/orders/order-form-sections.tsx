@@ -20,6 +20,7 @@ import {
   customerQueryKeys,
   orderQueryKeys,
   readApiErrorDetails,
+  reportQueryKeys,
 } from "@/lib/api";
 import type { OrderDetail, OrderPayment } from "@/lib/api";
 import { formatCompactDate, formatRupees } from "@/lib/format";
@@ -318,6 +319,7 @@ export const OrderPaymentsSection = ({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
         queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: reportQueryKeys.all }),
       ]);
     },
     onError: (err) => {

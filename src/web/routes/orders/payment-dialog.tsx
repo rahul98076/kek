@@ -19,6 +19,7 @@ import {
   customerQueryKeys,
   orderQueryKeys,
   readApiErrorDetails,
+  reportQueryKeys,
 } from "@/lib/api";
 import type { OrderDetail, OrderPayment } from "@/lib/api";
 import { PAYMENT_METHOD_LABELS } from "@/lib/labels";
@@ -136,6 +137,7 @@ export const PaymentDialog = ({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
         queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: reportQueryKeys.all }),
       ]);
       onOpenChange(false);
     },

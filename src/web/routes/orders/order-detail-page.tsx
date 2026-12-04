@@ -34,6 +34,7 @@ import {
   prepQueryKeys,
   readApiError,
   readApiErrorDetails,
+  reportQueryKeys,
   stockQueryKeys,
 } from "@/lib/api";
 import type {
@@ -552,6 +553,7 @@ export const OrderDetailPage = () => {
       queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
       queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
       queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: reportQueryKeys.all }),
     ]);
   };
 

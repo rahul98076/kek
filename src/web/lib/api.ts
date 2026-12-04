@@ -89,6 +89,8 @@ type DuplicateCheckResponse = InferResponseType<
 
 type PrepResponse = InferResponseType<typeof api.api.prep.$get, 200>;
 
+type ReportsResponse = InferResponseType<typeof api.api.reports.$get, 200>;
+
 type BackupsListResponse = InferResponseType<typeof api.api.backups.$get, 200>;
 
 type BackupStatusResponse = InferResponseType<
@@ -136,6 +138,19 @@ export type PrepSummaryResponse = PrepResponse;
 export type PrepRowData = PrepResponse["rows"][number];
 
 export type PrepContributorData = PrepRowData["overdueContributors"][number];
+
+export type ReportsSummaryResponse = ReportsResponse;
+
+export type ReportItemRowData = ReportsResponse["byItem"][number];
+
+export type ReportPaymentMethodRowData =
+  ReportsResponse["byPaymentMethod"][number];
+
+export type ReportCancelledPaymentOrderData =
+  ReportsResponse["cancelledWithPayments"][number];
+
+export type ReportOutstandingOrderData =
+  ReportsResponse["outstandingOrders"][number];
 
 export type BackupItem = BackupsListResponse["backups"][number];
 
@@ -192,6 +207,17 @@ export const prepQueryKeys = {
   all: ["prep"] as const,
   table: (from: string | null, to: string | null) =>
     ["prep", "table", from ?? "default", to ?? "default"] as const,
+};
+
+export interface ReportFilters {
+  seasonId: string;
+  dueFrom: string;
+  dueTo: string;
+}
+
+export const reportQueryKeys = {
+  all: ["reports"] as const,
+  summary: (filters: ReportFilters) => ["reports", "summary", filters] as const,
 };
 
 export const backupQueryKeys = {

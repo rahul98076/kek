@@ -12,9 +12,9 @@ import { MenuPage } from "@/routes/menu/menu-page";
 import { OrderDetailPage } from "@/routes/orders/order-detail-page";
 import { OrderFormPage } from "@/routes/orders/order-form-page";
 import { OrdersPage } from "@/routes/orders/orders-page";
-import { PlaceholderPage } from "@/routes/placeholder";
 import { PrepPage } from "@/routes/prep/prep-page";
 import { PrintSlipsPage } from "@/routes/print/print-slips-page";
+import { ReportsPage } from "@/routes/reports/reports-page";
 import { SettingsPage } from "@/routes/settings/settings-page";
 
 const queryClient = new QueryClient({
@@ -68,10 +68,7 @@ export const App = () => {
             <Route path="menu" element={<MenuPage />} />
             <Route path="customers" element={<CustomersPage />} />
             <Route path="customers/:id" element={<CustomerDetailPage />} />
-            <Route
-              path="reports"
-              element={<PlaceholderPage title="Reports" />}
-            />
+            <Route path="reports" element={<ReportsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/orders" replace />} />
           </Route>
