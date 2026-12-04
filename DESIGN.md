@@ -111,13 +111,14 @@ Box cake is baked as its own batch, separate from the 1/2 kg and 1 kg retail cak
 `season_id, variant_id` — which variants appear on each season's menu.
 
 **`stock_items`**
-`id, name, unit (g | pc), is_eggless, group, is_active, eggless_counterpart_id (nullable)`
+`id, name, unit (g | pc), is_eggless, group, is_active, eggless_counterpart_id (nullable), ref_price (nullable), ref_qty (nullable)`
+`ref_price` per `ref_qty` units feeds the suggested custom box price (see 6.1).
 
 **`customers`**
 `id, name, phone (normalized, unique when present), alt_phone, address, notes, created_at`
 
 **`orders`**
-`id, order_no, season_id, customer_id, placed_on, due_on, due_time (nullable exact time), due_slot (nullable free text, e.g. "evening"), fulfilment (pickup | delivery), delivery_address, delivery_partner (Wefast | Rapido | other | null), delivery_fee (nullable), delivery_fee_mode (on_bill | paid_to_rider | null), discount (nullable), status, special_requests, remarks, created_at, updated_at, cancelled_at`
+`id, order_no, idempotency_key (unique), season_id, customer_id, placed_on, due_on, due_time (nullable exact time), due_slot (nullable free text, e.g. "evening"), fulfilment (pickup | delivery), delivery_address, delivery_partner (Wefast | Rapido | other | null), delivery_fee (nullable), delivery_fee_mode (on_bill | paid_to_rider | null), discount (nullable), status (open | completed | cancelled), special_requests, remarks, created_at, updated_at, cancelled_at`
 
 - `order_no` uses a per-season prefix and running number, for example `XMAS26-042` or `EAST27-007`. The prefix is set on the season.
 - Due date is required. Exact time and slot are both optional, and you can fill either or both.
@@ -157,9 +158,41 @@ Confirmed ──► Packed ──► Completed (picked up / delivered)
 ```
 
 - **Confirmed:** Order is saved. Advance payment is optional.
-- **Packed:** Every line is packed. Set automatically when the last line is packed.
+- **Packed:** Every line is packed.
 - **Completed:** Customer picked up, or the delivery left.
 - **Cancelled:** Kept for history. Hidden from prep and calendar by default.
+
+#### Status transition rules
+
+The database stores only `orders.status ∈ {open, completed, cancelled}`.
+`Confirmed` and `Packed` are never stored. They are derived from the lines on every read:
+
+```text
+open + at least one line + every line has packed_at  → Packed
+open + otherwise                                     → Confirmed
+completed                                            → Completed
+cancelled                                            → Cancelled
+```
+
+Because `Packed` is derived, the order status can never disagree with line-level `packed_at`.
+
+| Action | Allowed from | Result |
+| --- | --- | --- |
+| Pack line / pack all | Confirmed, Packed | Sets `packed_at`, writes `pack` movements. Shows Packed when the last line is packed. |
+| Unpack line | Confirmed, Packed | Clears `packed_at`, writes `unpack` movements. Shows Confirmed again. |
+| Edit a packed line | Confirmed, Packed | Unpacks the line, applies the edit, leaves it unpacked. Order shows Confirmed. |
+| Add a line | Confirmed, Packed | New line is unpacked. Order shows Confirmed. |
+| Remove a line | Confirmed, Packed | Unpacks it first if packed, then deletes it. Status is derived from the remaining lines. An order needs at least one line. |
+| Mark completed | Confirmed, Packed | Sets `status = completed`. Completing an order with unpacked lines asks for confirmation and packs them first, so stock stays correct. |
+| Reopen | Completed | Sets `status = open`. Line `packed_at` values stay. |
+| Cancel | Confirmed, Packed, Completed | Sets `status = cancelled`. Asks whether to return packed stock (writes `restock_cancel` movements). |
+| Restore | Cancelled | Sets `status = open`. Lines whose stock was returned are unpacked. |
+
+Edit locks:
+- **Completed:** Items, quantities, and box contents are locked, because the goods have left the house. Prices, payments, fees, discount, notes, and remarks stay editable. To change items, reopen the order first.
+- **Cancelled:** Only notes, remarks, and payments (for refunds) are editable. To change anything else, restore the order first.
+
+Every status change and the related stock movements run in one database transaction.
 
 Payment status is derived, never typed in:
 - `Unpaid` when paid = 0.
@@ -183,8 +216,9 @@ Rules:
 
 - You can edit every field: customer, dates, items, quantities, prices, box contents, fees, discount, remarks, and special requests.
 - Unit price on each line is editable. The menu price only fills the default.
-- If you edit a line that is already packed, the app unpacks it first (returns its stock), applies the edit, and marks the line as not packed. You then repack it. This keeps stock counts correct.
+- If you edit a line that is already packed, the app unpacks it first (returns its stock), applies the edit, and marks the line as not packed. You then repack it. This keeps stock counts correct. See the status transition rules in 5.1.
 - Every save records `updated_at`.
+- **Two people editing at once:** The edit form sends the `updated_at` value it loaded. If the order changed since then, the server rejects the save with `409 Conflict`. The app shows "This order was changed on another device" and reloads the latest version.
 
 ### 5.4 Deleting orders
 
@@ -197,7 +231,16 @@ Before saving a new order, the app looks for non-cancelled orders where:
 - The same customer (matched by phone, or by name when no phone) has an order due on the same date, or
 - The same customer placed an order with the same items in the last 3 days.
 
-If it finds a match, it shows the existing order with three choices: open the existing order, save anyway, or go back.
+If it finds a match, it shows the existing order with three choices: open the existing order, save as a separate order, or go back.
+
+Scope and rules:
+- The check is a **warning only**. It never blocks a save. Repeat customers with several orders on one day save in one extra tap, and each order gets its own number.
+- The check runs on create, and on edit only when the customer or due date changes.
+- **Phone match:** Digits only, then the last 10 digits (strips `+91`, `0`, spaces, and dashes).
+- **Name match:** Trimmed, lowercase, repeated spaces collapsed.
+- **Same items:** The same set of variants with the same quantities. Prices and notes are ignored. "Last 3 days" uses `placed_on`.
+- **Double-submit guard:** The order form generates one idempotency key per new order. If the server receives a second create with the same key (for example, a double tap on a slow phone), it returns the first order instead of creating another.
+- **Order numbers:** Assigned inside the create transaction from `seasons.next_order_seq`. Numbers are never reused, so a deleted order leaves a gap.
 
 ### 5.6 Boxes
 
@@ -217,6 +260,20 @@ Balance   = Total − Paid
 
 - Advance is just the first payment. Long-time clients can have zero advance.
 - Payments are a list, so you can record an advance, then the balance on pickup.
+
+### 6.1 Integer and rounding rules
+
+All stored amounts are integers: rupees, grams, and pieces.
+No floating-point values are stored or summed.
+
+- **Quantities:** Line quantity is an integer ≥ 1. Component amounts are integers ≥ 1.
+- **Prices:** Unit price is an integer ≥ 0 (0 allows a free gift item).
+- **Discount:** Integer rupees, from 0 up to the subtotal, so the total is never negative. If a discount is typed as a percentage, the app converts it to rupees once at entry (round half up) and stores only the rupee amount.
+- **Delivery fee:** Integer rupees ≥ 0.
+- **Overpayment:** Balance can go below 0. The order then shows "Paid" with "Overpaid by Rs. X".
+- **Splitting grams across items** (for example, box chocolates split between Almond Rocks and Rum n Raisin): each item gets `floor(total ÷ n)` grams, and the leftover grams go 1 g each to items in their listed order. Example: 75 g split 2 ways → 38 g and 37 g. The parts always add up to the original total.
+- **Suggested custom box price:** Each stock item has an optional reference price (for example, Rs. 1,550 per 1000 g). The app multiplies all components first, divides once at the end, and rounds half up to the nearest rupee. The suggestion only fills the price field, which you can change.
+- **Display only:** Grams of 1000 or more can show as kg with up to 2 decimals (for example, `2.35 kg`). This formatting never feeds back into calculations.
 
 ## 7. Screens
 
@@ -324,16 +381,59 @@ Thank you!
 - **Retention:** Keep 14 daily and 8 weekly backups. Never delete pre-restore backups automatically.
 - **Manual:** "Back up now" and "Download" buttons in Settings.
 - **Off-server copy:** Back up to a second disk or another machine with a host cron job (for example, `rsync` of `./data/backups`). Backups on the same disk do not survive a disk failure.
+- **Never copy the live database:** External jobs copy only finished files in `/data/backups`. They never copy `kek.db`, `kek.db-wal`, or `kek.db-shm` directly, because a copy taken mid-write can be corrupt.
+- Backups write to a temporary name first (`*.db.tmp`) and are renamed only after `integrity_check` passes, so `rsync` never picks up a half-written file.
 
 ### 9.2 Restore
 
 1. You pick a backup file or upload one.
 2. The server checks the file: SQLite header, `integrity_check`, and a known migration version.
-3. The server makes a **pre-restore backup** of the current database.
-4. The server closes the database, swaps in the restored file, runs pending migrations, and reopens.
-5. If any step fails, the server puts the pre-restore backup back and shows the error.
+3. The server enters **maintenance mode** and waits for in-flight requests to finish (see 9.4).
+4. The server makes a **pre-restore backup** of the current database, then closes it.
+5. The server swaps in the restored file, runs pending migrations, and reopens.
+6. If any step fails, the server puts the pre-restore backup back and shows the error.
+7. The server leaves maintenance mode, and every open browser reloads its data.
 
-### 9.3 Export
+**Manual restore (fallback):** Stop the container, copy a backup file to `./data/kek.db`, delete `./data/kek.db-wal` and `./data/kek.db-shm`, and start the container. Use it when the app itself does not start.
+
+### 9.4 Database connection and locking
+
+The app runs as a single Bun process that owns the database file.
+Bun handles one request at a time on one thread, and `bun:sqlite` calls are synchronous.
+
+**Connection settings** (applied every time the database opens):
+
+```sql
+PRAGMA journal_mode = WAL;     -- readers never block the writer
+PRAGMA busy_timeout = 5000;    -- wait up to 5 s for a lock instead of failing
+PRAGMA foreign_keys = ON;      -- enforce links between tables
+PRAGMA synchronous = FULL;     -- no lost orders after a power cut
+```
+
+`synchronous = FULL` is slower than `NORMAL`, but this app writes only a few times per minute, and losing a saved order after a power cut is not acceptable.
+
+**Write rules:**
+- Every multi-step write runs inside one `BEGIN IMMEDIATE` transaction. Examples: saving an order with its lines, components, and stock movements; packing; converting; cancelling.
+- Code inside a transaction never uses `await`. This keeps another request from running in the middle of a transaction.
+- Backup and restore share one maintenance lock. A scheduled backup skips its turn while a restore runs, and a restore waits for a running backup to finish.
+- After each backup, the server runs `PRAGMA wal_checkpoint(TRUNCATE)` to keep the WAL file small.
+
+**Restore lock:**
+1. Set the server state to `restoring`.
+2. Middleware answers every API request with `503` and `{ "code": "maintenance" }`, except `/api/health` and the restore status endpoint.
+3. Wait until the in-flight request counter reaches 0. Give up after 10 s and cancel the restore.
+4. Run `PRAGMA wal_checkpoint(TRUNCATE)`.
+5. Make the pre-restore backup with `VACUUM INTO`, close the handle, move the current file aside, then move the validated file into place. Both moves happen on the same filesystem, so each rename is atomic. Delete any leftover `-wal` and `-shm` files. Keep the moved-aside file until step 6 succeeds, so a failure can put it back.
+6. Reopen with the connection settings above, run migrations, and increase `db_generation` by 1.
+7. Set the state back to `ready`.
+
+**Client behavior:**
+- Every API response includes an `X-DB-Generation` header.
+- On a `503 maintenance` response, the app shows a "Restoring backup" banner and retries with backoff. It does not show an error.
+- When the generation number changes, the app clears every cached query and reloads.
+- Any edit form opened before the restore fails its `updated_at` check on save (see 5.3), so stale data never overwrites restored data.
+
+### 9.5 Export
 
 - CSV export of orders, lines, and payments for a season, as a plain-text fallback.
 
@@ -375,25 +475,26 @@ The web client calls the API through Hono's typed RPC client, so route changes b
 
 ## 12. Build phases
 
-The Christmas order cutoff is 5 Dec 2026, so the order entry and prep screens come first.
+The app goes into real use only after every phase is done.
+The order below follows dependencies: each phase builds on the ones before it.
 
-1. **Setup:** Bun project, TypeScript strict, Ultracite, anti-slop, Drizzle schema, migrations, seed menu from section 4.3, Docker Compose.
-2. **Orders MVP:** Customers, order form with items and boxes, orders list with search and sort, payments, money totals.
-3. **Prep view:** Box breakdown, regular vs. eggless, per-day totals, print sheet.
-4. **Stock and packing:** Ledger, batch logging, pack and unpack, convert, adjust, status changes, edit-after-pack rule.
-5. **Safety:** Automatic backups, download, restore, CSV export.
-6. **Calendar, packing slips, WhatsApp summary, duplicate check.**
-7. **Menu and season management, reports, PWA.**
-
-Phase 5 should ship right after phase 2 if real orders are entered before the rest is ready.
+1. **Setup:** Bun project, TypeScript strict, Ultracite, anti-slop, Drizzle schema, migrations, database connection settings (9.4), seed menu from section 4.3, Docker Compose.
+2. **Menu and seasons:** Products, variants, components, stock items, seasons, and order number prefixes.
+3. **Customers and orders:** Order form with items and boxes, orders list with search and sort, payments, money totals, duplicate check, double-submit guard, `updated_at` conflict check.
+4. **Stock and packing:** Ledger, batch logging, pack and unpack, convert, adjust, derived statuses, and the transition rules in 5.1.
+5. **Prep view:** Needed, in stock, and to make per stock item, with box breakdown, regular vs. eggless, and per-day totals.
+6. **Backup and restore:** Automatic and manual backups, download, restore with maintenance mode (9.2, 9.4), and CSV export.
+7. **Calendar, packing slips, WhatsApp summary, and kitchen print sheet.**
+8. **Reports and PWA.**
+9. **Deploy:** Docker on the home server, Tailscale HTTPS, off-server backup copy, and a test restore before entering real orders.
 
 ## 13. Open questions
 
-1. **Box chocolates:** Is the 50 g / 100 g of chocolate in boxes Almond Rocks, Rum n Raisin, or a mix? The default plan uses a 50/50 split. (On hold.)
+1. **Box chocolates:** Is the 50 g / 100 g of chocolate in boxes Almond Rocks, Rum n Raisin, or a mix? The default plan uses a 50/50 split with the rounding rule in 6.1. (On hold.)
 
 ## 14. Decisions
 
-- **Tests:** Yes, `bun test` for money, prep, and stock math only (totals, balance, box breakdown, pack, unpack, edit-after-pack, convert). Tests run during development and before each build. They do not ship in the Docker image or affect the running app.
+- **Tests:** Yes, `bun test` for money, prep, and stock math only (totals, balance, rounding and gram splits, box breakdown, pack, unpack, edit-after-pack, derived status transitions, convert). Tests run during development and before each build. They do not ship in the Docker image or affect the running app.
 - **Delivery fee:** Unsure, so the app supports both. Each order picks "Add to bill" or "Customer pays rider".
 - **Payment methods:** Cash, UPI, bank transfer, and other.
 - **Order numbers:** Per season, for example `XMAS26-042`.
