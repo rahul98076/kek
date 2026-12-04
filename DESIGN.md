@@ -120,7 +120,7 @@ Box cake is baked as its own batch, separate from the 1/2 kg and 1 kg retail cak
 `id, name, phone (normalized, unique when present), alt_phone, address, notes, created_at`
 
 **`orders`**
-`id, order_no, idempotency_key (unique), season_id, customer_id, placed_on, due_on, due_time (nullable exact time), due_slot (nullable free text, e.g. "evening"), fulfilment (pickup | delivery), delivery_address, delivery_partner (Wefast | Rapido | other | null), delivery_fee (nullable), delivery_fee_mode (on_bill | paid_to_rider | null), discount (nullable), status (open | completed | cancelled), special_requests, remarks, created_at, updated_at, cancelled_at`
+`id, order_no, idempotency_key (unique), season_id, customer_id, placed_on, due_on, due_time (nullable exact time), due_slot (nullable, e.g. Morning, Afternoon, Evening, or Night), fulfilment (pickup | delivery), delivery_address, delivery_partner (Wefast | Rapido | other | null), delivery_fee (nullable), delivery_fee_mode (on_bill | paid_to_rider | null), discount (nullable), status (open | completed | cancelled), special_requests, remarks, created_at, updated_at, cancelled_at`
 
 - `order_no` uses a per-season prefix and running number, for example `XMAS26-042` or `EAST27-007`. The prefix is set on the season.
 - Due date is required. Exact time and slot are both optional, and you can fill either or both.
@@ -298,7 +298,7 @@ No floating-point values are stored or summed.
 - Season picker. On a new order it defaults to the season whose dates include the due date. If no season matches (for example, a January order), it defaults to the active season. You can change it on any order.
 - The order number comes from the season chosen at the first save. Changing the season later keeps the number, so printed slips and WhatsApp messages stay correct.
 - Customer autocomplete by name or phone. Creates a new customer inline when there is no match.
-- Placed date (defaults to today), due date, optional exact time, optional slot, pickup or delivery, address (prefilled from customer), delivery partner.
+- Placed date (defaults to today), due date, optional exact time, optional slot dropdown (Morning, Afternoon, Evening, Night), pickup or delivery, address (prefilled from customer), delivery partner.
 - Optional delivery fee with a choice: "Add to bill" (counts in total and balance) or "Customer pays rider" (shown on the order, not counted in total).
 - Line items: variant picker grouped by category, quantity, editable unit price, eggless toggle (when an eggless variant exists), per-line notes.
 - Box builder for assorted and custom boxes, with the eggless swap button.
@@ -512,7 +512,7 @@ None.
 - **Delivery fee:** Unsure, so the app supports both. Each order picks "Add to bill" or "Customer pays rider".
 - **Payment methods:** Cash, UPI, bank transfer, and other.
 - **Order numbers:** Per season, for example `XMAS26-042`.
-- **Due time:** Optional exact time and optional free-text slot. Either, both, or neither.
+- **Due time:** Optional exact time and optional slot dropdown (Morning, Afternoon, Evening, Night), where you can pick either, both, or neither.
 - **Discounts:** Supported per order, optional, blank by default.
 - **Eggless prices:** Eggless items cost the same as the regular ones.
 - **Box chocolates:** Assorted boxes use Plain Chocolates (50 g Small, 100 g Large). Plain Chocolates are box-only, with a reference price of Rs. 1,500 per kg for the custom box price hint.

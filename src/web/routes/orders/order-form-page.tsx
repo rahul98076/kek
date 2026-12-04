@@ -77,6 +77,7 @@ const EMPTY_NEW_CUSTOMER: DraftNewCustomer = {
 const EMPTY_DRAFT_LINES: DraftLine[] = [];
 
 const DIGITS_ONLY_RE = /^[\d\s+\-()]+$/u;
+const DUE_SLOT_OPTIONS = ["Morning", "Afternoon", "Evening", "Night"] as const;
 
 const getInitialSeasonId = (
   existingOrder: OrderDetail | null,
@@ -109,6 +110,10 @@ const collectLivePayments = (
   const valid: { amount: number }[] = [];
 
   for (const payment of draftPayments) {
+    if (!payment.confirmed) {
+      continue;
+    }
+
     const parsed = Number(payment.amount);
 
     if (Number.isInteger(parsed) && parsed !== 0) {
@@ -435,15 +440,25 @@ const OrderCustomerScheduleCard = ({
 
         <div className="space-y-1">
           <Label htmlFor="order-due-slot">Due slot (optional)</Label>
-          <Input
+          <NativeSelect
             id="order-due-slot"
             disabled={disabled}
             value={dueSlot}
             onChange={(event) => {
               onChangeDueSlot(event.target.value);
             }}
-            placeholder="e.g. morning, evening"
-          />
+          >
+            <option value="">No slot</option>
+            {dueSlot.length > 0 &&
+            !DUE_SLOT_OPTIONS.some((option) => option === dueSlot) ? (
+              <option value={dueSlot}>{dueSlot}</option>
+            ) : null}
+            {DUE_SLOT_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </NativeSelect>
         </div>
       </div>
     </CardContent>
@@ -928,6 +943,30 @@ const OrderFormContent = ({
     event.preventDefault();
     setErrorMessage(null);
     setConflictDetected(false);
+
+    if (!isEdit) {
+      const unconfirmed = draftPayments.find((payment) => !payment.confirmed);
+
+      if (unconfirmed !== undefined) {
+        setErrorMessage("Press OK on the advance payment, or remove it");
+
+        const rowEl = document.querySelector(
+          `#draft-payment-${unconfirmed.key}`
+        );
+
+        rowEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+
+        const amountInput = document.querySelector(
+          `#${unconfirmed.key}-amount`
+        );
+
+        if (amountInput instanceof HTMLElement) {
+          amountInput.focus();
+        }
+
+        return;
+      }
+    }
 
     const built = buildPayload();
 

@@ -39,6 +39,7 @@ export interface DraftPayment {
   paidOn: string;
   method: PaymentMethod;
   note: string;
+  confirmed: boolean;
 }
 
 export interface DraftNewCustomer {
@@ -376,7 +377,14 @@ const validateDraftPayments = (
   const payments: ValidatedOrderPayload["payments"] = [];
 
   for (const payment of draftPayments) {
-    const amount = Number(payment.amount);
+    if (!payment.confirmed) {
+      return {
+        ok: false,
+        error: "Press OK on the advance payment, or remove it",
+      };
+    }
+
+    const amount = Number(payment.amount.trim());
 
     if (!Number.isInteger(amount) || amount === 0) {
       return {

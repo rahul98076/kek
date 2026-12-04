@@ -1,6 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { PencilIcon, PercentIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  CheckIcon,
+  PencilIcon,
+  PercentIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useState } from "react";
+import type * as React from "react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
@@ -21,11 +28,228 @@ import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
 import { PAYMENT_METHODS } from "../../../shared/domain";
 import type { DeliveryFeeMode, FulfilmentType } from "../../../shared/domain";
+import { isValidIsoDate } from "../../../shared/menu";
 import type { OrderMoneySummary } from "../../../shared/money";
 import { todayInKolkata } from "../../../shared/order-logic";
 import { nextDraftKey } from "./order-form-types";
 import type { DraftPayment } from "./order-form-types";
 import { PaymentDialog } from "./payment-dialog";
+
+interface DraftPaymentRowProps {
+  payment: DraftPayment;
+  onUpdate: (next: DraftPayment) => void;
+  onRemove: () => void;
+}
+
+const validateSingleDraftPayment = (payment: DraftPayment): string | null => {
+  const trimmedAmount = payment.amount.trim();
+
+  if (trimmedAmount.length === 0) {
+    return "Enter a non-zero whole number of rupees";
+  }
+
+  const parsed = Number(trimmedAmount);
+
+  if (!Number.isInteger(parsed) || parsed === 0) {
+    return "Amount must be a non-zero whole number of rupees";
+  }
+
+  if (!isValidIsoDate(payment.paidOn)) {
+    return "Choose a valid payment date";
+  }
+
+  const validMethod = PAYMENT_METHODS.some((item) => item === payment.method);
+
+  if (!validMethod) {
+    return "Choose a valid payment method";
+  }
+
+  return null;
+};
+
+const DraftPaymentRow = ({
+  payment,
+  onUpdate,
+  onRemove,
+}: DraftPaymentRowProps) => {
+  const [rowError, setRowError] = useState<string | null>(null);
+
+  const handleConfirm = () => {
+    const error = validateSingleDraftPayment(payment);
+
+    if (error !== null) {
+      setRowError(error);
+
+      return;
+    }
+
+    setRowError(null);
+    onUpdate({
+      ...payment,
+      amount: String(Number(payment.amount.trim())),
+      confirmed: true,
+    });
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      handleConfirm();
+    }
+  };
+
+  if (payment.confirmed) {
+    const parsedAmount = Number(payment.amount);
+    const trimmedNote = payment.note.trim();
+
+    return (
+      <div
+        id={`draft-payment-${payment.key}`}
+        className="border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
+      >
+        <div>
+          <div className="font-medium">
+            {formatRupees(parsedAmount)}{" "}
+            <span className="text-muted-foreground font-normal">
+              · {PAYMENT_METHOD_LABELS[payment.method]} ·{" "}
+              {formatShortDate(payment.paidOn)}
+            </span>
+          </div>
+          {trimmedNote.length > 0 ? (
+            <div className="text-muted-foreground text-xs">{trimmedNote}</div>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Edit advance payment"
+            onClick={() => {
+              setRowError(null);
+              onUpdate({ ...payment, confirmed: false });
+            }}
+          >
+            <PencilIcon className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Remove payment"
+            onClick={onRemove}
+          >
+            <Trash2Icon className="size-4" />
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      id={`draft-payment-${payment.key}`}
+      className="border-border space-y-2.5 rounded-lg border p-3"
+    >
+      <ErrorBanner message={rowError} />
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+        <div className="space-y-1">
+          <Label htmlFor={`${payment.key}-amount`} className="text-xs">
+            Amount (Rs.)
+          </Label>
+          <Input
+            id={`${payment.key}-amount`}
+            type="number"
+            step={1}
+            value={payment.amount}
+            onKeyDown={handleKeyDown}
+            onChange={(event) => {
+              setRowError(null);
+              onUpdate({ ...payment, amount: event.target.value });
+            }}
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`${payment.key}-date`} className="text-xs">
+            Paid on
+          </Label>
+          <Input
+            id={`${payment.key}-date`}
+            type="date"
+            value={payment.paidOn}
+            onKeyDown={handleKeyDown}
+            onChange={(event) => {
+              setRowError(null);
+              onUpdate({ ...payment, paidOn: event.target.value });
+            }}
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`${payment.key}-method`} className="text-xs">
+            Method
+          </Label>
+          <NativeSelect
+            id={`${payment.key}-method`}
+            value={payment.method}
+            onKeyDown={handleKeyDown}
+            onChange={(event) => {
+              const found = PAYMENT_METHODS.find(
+                (method) => method === event.target.value
+              );
+
+              if (found !== undefined) {
+                setRowError(null);
+                onUpdate({ ...payment, method: found });
+              }
+            }}
+          >
+            {PAYMENT_METHODS.map((method) => (
+              <option key={method} value={method}>
+                {PAYMENT_METHOD_LABELS[method]}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`${payment.key}-note`} className="text-xs">
+            Note
+          </Label>
+          <Input
+            id={`${payment.key}-note`}
+            value={payment.note}
+            onKeyDown={handleKeyDown}
+            onChange={(event) => {
+              onUpdate({ ...payment, note: event.target.value });
+            }}
+            placeholder="Optional"
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label="Remove payment"
+          onClick={onRemove}
+        >
+          <Trash2Icon className="size-4" />
+          Remove
+        </Button>
+        <Button type="button" size="sm" onClick={handleConfirm}>
+          <CheckIcon className="size-4" />
+          OK
+        </Button>
+      </div>
+    </div>
+  );
+};
 
 interface OrderPaymentsSectionProps {
   existingOrder: OrderDetail | null;
@@ -179,117 +403,22 @@ export const OrderPaymentsSection = ({
     return (
       <div className="space-y-3">
         {draftPayments.map((payment, index) => (
-          <div
+          <DraftPaymentRow
             key={payment.key}
-            className="border-border grid grid-cols-1 gap-2 rounded-lg border p-3 sm:grid-cols-4"
-          >
-            <div className="space-y-1">
-              <Label htmlFor={`${payment.key}-amount`} className="text-xs">
-                Amount (Rs.)
-              </Label>
-              <Input
-                id={`${payment.key}-amount`}
-                type="number"
-                step={1}
-                value={payment.amount}
-                onChange={(event) => {
-                  onChangeDraftPayments(
-                    draftPayments.map((entry, idx) =>
-                      idx === index
-                        ? { ...entry, amount: event.target.value }
-                        : entry
-                    )
-                  );
-                }}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor={`${payment.key}-date`} className="text-xs">
-                Paid on
-              </Label>
-              <Input
-                id={`${payment.key}-date`}
-                type="date"
-                value={payment.paidOn}
-                onChange={(event) => {
-                  onChangeDraftPayments(
-                    draftPayments.map((entry, idx) =>
-                      idx === index
-                        ? { ...entry, paidOn: event.target.value }
-                        : entry
-                    )
-                  );
-                }}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor={`${payment.key}-method`} className="text-xs">
-                Method
-              </Label>
-              <NativeSelect
-                id={`${payment.key}-method`}
-                value={payment.method}
-                onChange={(event) => {
-                  const found = PAYMENT_METHODS.find(
-                    (method) => method === event.target.value
-                  );
-
-                  if (found !== undefined) {
-                    onChangeDraftPayments(
-                      draftPayments.map((entry, idx) =>
-                        idx === index ? { ...entry, method: found } : entry
-                      )
-                    );
-                  }
-                }}
-              >
-                {PAYMENT_METHODS.map((method) => (
-                  <option key={method} value={method}>
-                    {PAYMENT_METHOD_LABELS[method]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-
-            <div className="flex items-end gap-1.5">
-              <div className="flex-1 space-y-1">
-                <Label htmlFor={`${payment.key}-note`} className="text-xs">
-                  Note
-                </Label>
-                <Input
-                  id={`${payment.key}-note`}
-                  value={payment.note}
-                  onChange={(event) => {
-                    onChangeDraftPayments(
-                      draftPayments.map((entry, idx) =>
-                        idx === index
-                          ? { ...entry, note: event.target.value }
-                          : entry
-                      )
-                    );
-                  }}
-                  placeholder="Optional"
-                />
-              </div>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label="Remove payment"
-                onClick={() => {
-                  onChangeDraftPayments(
-                    draftPayments.filter((_, idx) => idx !== index)
-                  );
-                }}
-              >
-                <Trash2Icon className="size-4" />
-              </Button>
-            </div>
-          </div>
+            payment={payment}
+            onUpdate={(next) => {
+              onChangeDraftPayments(
+                draftPayments.map((entry, idx) =>
+                  idx === index ? next : entry
+                )
+              );
+            }}
+            onRemove={() => {
+              onChangeDraftPayments(
+                draftPayments.filter((_, idx) => idx !== index)
+              );
+            }}
+          />
         ))}
       </div>
     );
@@ -327,6 +456,7 @@ export const OrderPaymentsSection = ({
                     paidOn: todayInKolkata(),
                     method: "upi",
                     note: "",
+                    confirmed: false,
                   },
                 ]);
               }}
