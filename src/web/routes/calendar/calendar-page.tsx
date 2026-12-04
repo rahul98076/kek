@@ -9,11 +9,12 @@ import FullCalendar from "@fullcalendar/react";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, PrinterIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { z } from "zod";
 
+import { PrintDaySlipsDialog } from "@/components/print-day-slips-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -140,6 +141,7 @@ export const CalendarPage = () => {
   const [activeView, setActiveView] = useState<CalendarViewType>(initialView);
   const [title, setTitle] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
+  const [printDayOpen, setPrintDayOpen] = useState(false);
 
   const [visibleRange, setVisibleRange] =
     useState<DateRange>(getInitialDateRange);
@@ -235,19 +237,33 @@ export const CalendarPage = () => {
           </p>
         </div>
 
-        <label
-          htmlFor="calendar-show-cancelled"
-          className="flex cursor-pointer items-center gap-2 text-sm"
-        >
-          <Checkbox
-            id="calendar-show-cancelled"
-            checked={showCancelled}
-            onCheckedChange={(checked) => {
-              setShowCancelled(checked === true);
+        <div className="flex flex-wrap items-center gap-3">
+          <label
+            htmlFor="calendar-show-cancelled"
+            className="flex cursor-pointer items-center gap-2 text-sm"
+          >
+            <Checkbox
+              id="calendar-show-cancelled"
+              checked={showCancelled}
+              onCheckedChange={(checked) => {
+                setShowCancelled(checked === true);
+              }}
+            />
+            <span>Show cancelled</span>
+          </label>
+
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setPrintDayOpen(true);
             }}
-          />
-          <span>Show cancelled</span>
-        </label>
+          >
+            <PrinterIcon className="size-4" />
+            Print day slips
+          </Button>
+        </div>
       </div>
 
       <Card>
@@ -374,6 +390,8 @@ export const CalendarPage = () => {
           eventContent={renderCalendarEventContent}
         />
       </div>
+
+      <PrintDaySlipsDialog open={printDayOpen} onOpenChange={setPrintDayOpen} />
     </div>
   );
 };

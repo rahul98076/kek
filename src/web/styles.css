@@ -156,3 +156,20 @@
 .kek-calendar .fc-scrollgrid {
   width: 100% !important;
 }
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .kek-slip {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

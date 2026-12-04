@@ -23,12 +23,14 @@ import {
   PackageCheckIcon,
   PencilIcon,
   PlusIcon,
+  PrinterIcon,
   RotateCcwIcon,
   SearchIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
+import { PrintDaySlipsDialog } from "@/components/print-day-slips-dialog";
 import {
   EgglessBadge,
   OrderStatusBadge,
@@ -223,6 +225,14 @@ const OrderRowActions = ({
         ) : (
           <CopyIcon className="size-4" />
         )}
+      </Button>
+      <Button asChild size="icon" variant="ghost" title="Print slip">
+        <Link
+          to={`/print/slips?ids=${order.id}`}
+          aria-label={`Print slip for ${order.orderNo}`}
+        >
+          <PrinterIcon className="size-4" />
+        </Link>
       </Button>
       {canPack && hasUnpacked ? (
         <Button
@@ -744,6 +754,7 @@ export const OrdersPage = () => {
   );
 
   const [cancelTarget, setCancelTarget] = useState<OrderSummary | null>(null);
+  const [printDayOpen, setPrintDayOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [negativeWarnings, setNegativeWarnings] = useState<
@@ -898,12 +909,24 @@ export const OrdersPage = () => {
           </p>
         </div>
 
-        <Button asChild>
-          <Link to="/orders/new">
-            <PlusIcon className="size-4" />
-            New order
-          </Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setPrintDayOpen(true);
+            }}
+          >
+            <PrinterIcon className="size-4" />
+            Print day slips
+          </Button>
+          <Button asChild>
+            <Link to="/orders/new">
+              <PlusIcon className="size-4" />
+              New order
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <Card>
@@ -1389,6 +1412,7 @@ export const OrdersPage = () => {
       />
 
       <WhatsAppFallbackDialog fallback={copyFallback} onClose={clearFallback} />
+      <PrintDaySlipsDialog open={printDayOpen} onOpenChange={setPrintDayOpen} />
     </div>
   );
 };

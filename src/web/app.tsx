@@ -14,6 +14,7 @@ import { OrderFormPage } from "@/routes/orders/order-form-page";
 import { OrdersPage } from "@/routes/orders/orders-page";
 import { PlaceholderPage } from "@/routes/placeholder";
 import { PrepPage } from "@/routes/prep/prep-page";
+import { PrintSlipsPage } from "@/routes/print/print-slips-page";
 import { SettingsPage } from "@/routes/settings/settings-page";
 
 const queryClient = new QueryClient({
@@ -54,6 +55,7 @@ export const App = () => {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes key={generationKey}>
+          <Route path="print/slips" element={<PrintSlipsPage />} />
           <Route element={<AppLayout />}>
             <Route index element={<Navigate to="/orders" replace />} />
             <Route path="orders" element={<OrdersPage />} />

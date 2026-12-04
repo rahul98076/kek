@@ -10,6 +10,7 @@ import {
   PackageCheckIcon,
   PencilIcon,
   PlusIcon,
+  PrinterIcon,
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -413,6 +414,13 @@ const OrderHeaderActions = ({
           </a>
         </Button>
       )}
+
+      <Button asChild variant="outline">
+        <Link to={`/print/slips?ids=${order.id}`}>
+          <PrinterIcon className="size-4" />
+          Print slip
+        </Link>
+      </Button>
 
       {canPack && hasUnpacked ? (
         <Button
