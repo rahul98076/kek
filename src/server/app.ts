@@ -5,6 +5,7 @@ import type { Db } from "./db/client";
 import { createCustomerRoutes } from "./routes/customers";
 import { createProductRoutes, createVariantRoutes } from "./routes/menu";
 import { createOrderRoutes } from "./routes/orders";
+import { createPrepRoutes } from "./routes/prep";
 import { createSeasonRoutes } from "./routes/seasons";
 import { createStockRoutes } from "./routes/stock";
 import { createStockItemRoutes } from "./routes/stock-items";
@@ -26,6 +27,7 @@ export const createApp = (db: Db) =>
     .route("/variants", createVariantRoutes(db))
     .route("/seasons", createSeasonRoutes(db))
     .route("/customers", createCustomerRoutes(db))
-    .route("/orders", createOrderRoutes(db));
+    .route("/orders", createOrderRoutes(db))
+    .route("/prep", createPrepRoutes(db));
 
 export type AppType = ReturnType<typeof createApp>;
