@@ -111,7 +111,7 @@ export const orderLineInputSchema = z
     }
   });
 
-export const createPaymentSchema = z.object({
+export const inlineOrderPaymentSchema = z.object({
   amount: z
     .number()
     .int("Amount must be a whole number of rupees")
@@ -119,7 +119,10 @@ export const createPaymentSchema = z.object({
   paidOn: isoDateSchema,
   method: z.enum(PAYMENT_METHODS),
   note: optionalTrimmedText,
-  orderUpdatedAt: z.number().int().positive().optional(),
+});
+
+export const createPaymentSchema = inlineOrderPaymentSchema.extend({
+  orderUpdatedAt: z.number().int().positive(),
 });
 
 export const updatePaymentSchema = z.object({
@@ -131,7 +134,7 @@ export const updatePaymentSchema = z.object({
   paidOn: isoDateSchema.optional(),
   method: z.enum(PAYMENT_METHODS).optional(),
   note: optionalTrimmedText,
-  orderUpdatedAt: z.number().int().positive().optional(),
+  orderUpdatedAt: z.number().int().positive(),
 });
 
 const deliveryFieldsRefinement = (
@@ -175,7 +178,7 @@ export const createOrderSchema = z
     specialRequests: optionalTrimmedText,
     remarks: optionalTrimmedText,
     lines: z.array(orderLineInputSchema).min(1, "Add at least one item"),
-    payments: z.array(createPaymentSchema).optional(),
+    payments: z.array(inlineOrderPaymentSchema).optional(),
   })
   .superRefine((data, ctx) => {
     const hasCustomerId = data.customerId !== undefined;
@@ -191,6 +194,24 @@ export const createOrderSchema = z
 
     deliveryFieldsRefinement(data, ctx);
   });
+
+const hasUniqueLineIds = (lines: readonly { id?: number }[]): boolean => {
+  const seen = new Set<number>();
+
+  for (const line of lines) {
+    if (line.id === undefined) {
+      continue;
+    }
+
+    if (seen.has(line.id)) {
+      return false;
+    }
+
+    seen.add(line.id);
+  }
+
+  return true;
+};
 
 export const updateOrderSchema = z
   .object({
@@ -210,7 +231,10 @@ export const updateOrderSchema = z
     discount: z.number().int().min(0).nullable().optional(),
     specialRequests: optionalTrimmedText,
     remarks: optionalTrimmedText,
-    lines: z.array(orderLineInputSchema).min(1, "Add at least one item"),
+    lines: z
+      .array(orderLineInputSchema)
+      .min(1, "Add at least one item")
+      .refine(hasUniqueLineIds, "Duplicate order line IDs are not allowed"),
   })
   .superRefine((data, ctx) => {
     const hasCustomerId = data.customerId !== undefined;
@@ -242,6 +266,20 @@ export const duplicateCheckSchema = z.object({
   ),
 });
 
+export const orderActionSchema = z.object({
+  updatedAt: z.number().int().positive(),
+});
+
+export const completeOrderSchema = z.object({
+  updatedAt: z.number().int().positive(),
+  packRemaining: z.boolean().default(false),
+});
+
+export const cancelOrderSchema = z.object({
+  updatedAt: z.number().int().positive(),
+  returnStock: z.boolean().optional(),
+});
+
 export type OrderLineInput = z.input<typeof orderLineInputSchema>;
 
 export type CreateOrderInput = z.input<typeof createOrderSchema>;
@@ -253,3 +291,9 @@ export type CreatePaymentInput = z.input<typeof createPaymentSchema>;
 export type UpdatePaymentInput = z.input<typeof updatePaymentSchema>;
 
 export type DuplicateCheckInput = z.input<typeof duplicateCheckSchema>;
+
+export type OrderActionInput = z.input<typeof orderActionSchema>;
+
+export type CompleteOrderInput = z.input<typeof completeOrderSchema>;
+
+export type CancelOrderInput = z.input<typeof cancelOrderSchema>;
