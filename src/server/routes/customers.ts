@@ -20,9 +20,10 @@ import {
 
 const NON_DIGITS_RE = /\D/gu;
 
-export const createCustomerRoutes = (db: Db) =>
+export const createCustomerRoutes = (getDb: () => Db) =>
   new Hono()
     .get("/", (c) => {
+      const db = getDb();
       const rawSearch = c.req.query("search")?.trim() ?? "";
       const searchLower = rawSearch.toLowerCase();
       const searchDigits = extractPhoneSearchDigits(rawSearch);
@@ -98,6 +99,7 @@ export const createCustomerRoutes = (db: Db) =>
       return c.json({ customers: result });
     })
     .get("/:id", (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -146,6 +148,7 @@ export const createCustomerRoutes = (db: Db) =>
       });
     })
     .post("/", jsonValidator(createCustomerSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
 
       try {
@@ -196,6 +199,7 @@ export const createCustomerRoutes = (db: Db) =>
       }
     })
     .patch("/:id", jsonValidator(updateCustomerSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {

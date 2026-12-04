@@ -48,8 +48,9 @@ const prepQueryValidator = validator(
   }
 );
 
-export const createPrepRoutes = (db: Db) =>
+export const createPrepRoutes = (getDb: () => Db) =>
   new Hono().get("/", prepQueryValidator, (c) => {
+    const db = getDb();
     const query = c.req.valid("query");
 
     const result = getPrepSummary(db, {

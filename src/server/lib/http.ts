@@ -45,6 +45,33 @@ export const isUniqueConstraintError = (err: Error): boolean => {
   return isUniqueFields(parsed.data) || isUniqueFields(parsed.data.cause);
 };
 
+export const isCrossSiteBrowserRequest = (headers: Headers): boolean => {
+  const fetchSite = headers.get("sec-fetch-site");
+
+  if (
+    fetchSite !== null &&
+    fetchSite !== "same-origin" &&
+    fetchSite !== "none"
+  ) {
+    return true;
+  }
+
+  const origin = headers.get("origin");
+  const host = headers.get("host");
+
+  if (origin !== null && host !== null) {
+    try {
+      if (new URL(origin).host !== host) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 export const jsonValidator = <T extends z.ZodType>(schema: T) =>
   validator("json", (value: z.input<T>, c) => {
     const parsed = schema.safeParse(value);

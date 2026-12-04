@@ -102,9 +102,11 @@ const isPrefixOwnedByAnotherSeason = (
   );
 };
 
-export const createSeasonRoutes = (db: Db) =>
+export const createSeasonRoutes = (getDb: () => Db) =>
   new Hono()
     .get("/", (c) => {
+      const db = getDb();
+
       const seasonRows = db
         .select()
         .from(seasons)
@@ -129,6 +131,7 @@ export const createSeasonRoutes = (db: Db) =>
       return c.json({ seasons: result });
     })
     .post("/", jsonValidator(createSeasonSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
 
       try {
@@ -186,6 +189,7 @@ export const createSeasonRoutes = (db: Db) =>
       }
     })
     .patch("/:id", jsonValidator(updateSeasonSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -313,6 +317,7 @@ export const createSeasonRoutes = (db: Db) =>
       }
     })
     .put("/:id/variants", jsonValidator(setSeasonVariantsSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {

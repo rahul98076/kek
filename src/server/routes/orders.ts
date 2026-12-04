@@ -47,7 +47,7 @@ import {
   payments,
   seasons,
 } from "../db/schema";
-import { jsonValidator, parseId } from "../lib/http";
+import { isCrossSiteBrowserRequest, jsonValidator, parseId } from "../lib/http";
 import {
   areLockedLineContentsEqual,
   createCustomerInTx,
@@ -116,33 +116,6 @@ const matchesOrderSearch = (
     (matchesPhoneDigits(order.customer.phone, digits) ||
       matchesPhoneDigits(order.customer.altPhone, digits))
   );
-};
-
-const isCrossSiteBrowserRequest = (headers: Headers): boolean => {
-  const fetchSite = headers.get("sec-fetch-site");
-
-  if (
-    fetchSite !== null &&
-    fetchSite !== "same-origin" &&
-    fetchSite !== "none"
-  ) {
-    return true;
-  }
-
-  const origin = headers.get("origin");
-  const host = headers.get("host");
-
-  if (origin !== null && host !== null) {
-    try {
-      if (new URL(origin).host !== host) {
-        return true;
-      }
-    } catch {
-      return true;
-    }
-  }
-
-  return false;
 };
 
 interface ParsedOrderListFilters {
@@ -772,9 +745,11 @@ const deletePaymentQueryValidator = validator(
   }
 );
 
-export const createOrderRoutes = (db: Db) =>
+export const createOrderRoutes = (getDb: () => Db) =>
   new Hono()
     .get("/", (c) => {
+      const db = getDb();
+
       const parsed = parseOrderListFilters({
         seasonId: c.req.query("seasonId"),
         dueFrom: c.req.query("dueFrom"),
@@ -828,6 +803,7 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ orders: hydrated });
     })
     .post("/duplicate-check", jsonValidator(duplicateCheckSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
       const placedOn = body.placedOn ?? todayInKolkata();
       const windowStart = subtractDaysIso(placedOn, 3);
@@ -933,6 +909,7 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ matches });
     })
     .post("/", jsonValidator(createOrderSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
 
       const result = db.transaction(
@@ -1096,6 +1073,7 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ order: result.order }, result.status);
     })
     .get("/:id", (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -1111,6 +1089,7 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ order });
     })
     .patch("/:id", jsonValidator(updateOrderSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -1289,6 +1268,7 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ order: result.order });
     })
     .post("/:id/lines/:lineId/pack", jsonValidator(orderActionSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
       const lineId = parseId(c.req.param("lineId"));
 
@@ -1396,6 +1376,7 @@ export const createOrderRoutes = (db: Db) =>
       "/:id/lines/:lineId/unpack",
       jsonValidator(orderActionSchema),
       (c) => {
+        const db = getDb();
         const id = parseId(c.req.param("id"));
         const lineId = parseId(c.req.param("lineId"));
 
@@ -1512,6 +1493,7 @@ export const createOrderRoutes = (db: Db) =>
       }
     )
     .post("/:id/pack-all", jsonValidator(orderActionSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -1616,6 +1598,7 @@ export const createOrderRoutes = (db: Db) =>
       });
     })
     .post("/:id/complete", jsonValidator(completeOrderSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -1738,6 +1721,7 @@ export const createOrderRoutes = (db: Db) =>
       });
     })
     .post("/:id/reopen", jsonValidator(orderActionSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -1818,6 +1802,8 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ order: result.order });
     })
     .post("/:id/cancel", jsonValidator(cancelOrderSchema), (c) => {
+      const db = getDb();
+
       if (isCrossSiteBrowserRequest(c.req.raw.headers)) {
         return c.json({ error: "Cross-site requests are not allowed" }, 403);
       }
@@ -1931,6 +1917,8 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ order: result.order });
     })
     .post("/:id/restore", jsonValidator(orderActionSchema), (c) => {
+      const db = getDb();
+
       if (isCrossSiteBrowserRequest(c.req.raw.headers)) {
         return c.json({ error: "Cross-site requests are not allowed" }, 403);
       }
@@ -2016,6 +2004,7 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ order: result.order });
     })
     .delete("/:id", deleteOrderQueryValidator, (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -2105,6 +2094,7 @@ export const createOrderRoutes = (db: Db) =>
       return c.json({ deletedId: result.deletedId });
     })
     .post("/:id/payments", jsonValidator(createPaymentSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -2194,6 +2184,7 @@ export const createOrderRoutes = (db: Db) =>
       "/:id/payments/:paymentId",
       jsonValidator(updatePaymentSchema),
       (c) => {
+        const db = getDb();
         const id = parseId(c.req.param("id"));
         const paymentId = parseId(c.req.param("paymentId"));
 
@@ -2297,6 +2288,7 @@ export const createOrderRoutes = (db: Db) =>
       }
     )
     .delete("/:id/payments/:paymentId", deletePaymentQueryValidator, (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
       const paymentId = parseId(c.req.param("paymentId"));
 

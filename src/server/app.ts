@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 
-import type { Db } from "./db/client";
+import type { DbManager } from "./db/manager";
 import { createCustomerRoutes } from "./routes/customers";
 import { createProductRoutes, createVariantRoutes } from "./routes/menu";
 import { createOrderRoutes } from "./routes/orders";
@@ -10,24 +10,91 @@ import { createSeasonRoutes } from "./routes/seasons";
 import { createStockRoutes } from "./routes/stock";
 import { createStockItemRoutes } from "./routes/stock-items";
 
-export const createApp = (db: Db) =>
-  new Hono()
+const MAINTENANCE_EXEMPT_PATHS = new Set([
+  "/api/health",
+  "/api/backups/status",
+]);
+
+const RESTORE_TRIGGER_PATHS = new Set([
+  "/api/backups/restore",
+  "/api/backups/restore-upload",
+]);
+
+const MUTATING_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
+
+const normalizePath = (rawPath: string): string =>
+  rawPath.length > 1 && rawPath.endsWith("/") ? rawPath.slice(0, -1) : rawPath;
+
+export const createApp = (dbManager: DbManager) => {
+  const getDb = () => dbManager.getDb();
+
+  return new Hono()
     .basePath("/api")
     .onError((caught, c) => {
+      c.header("X-DB-Generation", dbManager.getGeneration());
+
       if (caught instanceof HTTPException) {
         return c.json({ error: caught.message }, caught.status);
       }
 
       return c.json({ error: "Internal server error" }, 500);
     })
+    .use("*", async (c, proceed) => {
+      const reqPath = normalizePath(c.req.path);
+      const isExempt = MAINTENANCE_EXEMPT_PATHS.has(reqPath);
+
+      if (dbManager.getState() === "restoring" && !isExempt) {
+        c.header("X-DB-Generation", dbManager.getGeneration());
+
+        return c.json({ code: "maintenance", error: "Restoring backup" }, 503);
+      }
+
+      const expectedGeneration = c.req.header("x-expected-db-generation");
+
+      if (
+        expectedGeneration !== undefined &&
+        MUTATING_METHODS.has(c.req.method) &&
+        !reqPath.startsWith("/api/backups") &&
+        expectedGeneration !== dbManager.getGeneration()
+      ) {
+        c.header("X-DB-Generation", dbManager.getGeneration());
+
+        return c.json(
+          {
+            code: "generation_mismatch",
+            error: "Database was restored. Reloading latest data.",
+          },
+          409
+        );
+      }
+
+      const trackInFlight = !isExempt && !RESTORE_TRIGGER_PATHS.has(reqPath);
+
+      if (trackInFlight) {
+        dbManager.beginRequest();
+      }
+
+      try {
+        await proceed();
+      } finally {
+        if (trackInFlight) {
+          dbManager.endRequest();
+        }
+      }
+
+      c.res.headers.set("X-DB-Generation", dbManager.getGeneration());
+
+      return c.res;
+    })
     .get("/health", (c) => c.json({ ok: true }))
-    .route("/stock-items", createStockItemRoutes(db))
-    .route("/stock", createStockRoutes(db))
-    .route("/products", createProductRoutes(db))
-    .route("/variants", createVariantRoutes(db))
-    .route("/seasons", createSeasonRoutes(db))
-    .route("/customers", createCustomerRoutes(db))
-    .route("/orders", createOrderRoutes(db))
-    .route("/prep", createPrepRoutes(db));
+    .route("/stock-items", createStockItemRoutes(getDb))
+    .route("/stock", createStockRoutes(getDb))
+    .route("/products", createProductRoutes(getDb))
+    .route("/variants", createVariantRoutes(getDb))
+    .route("/seasons", createSeasonRoutes(getDb))
+    .route("/customers", createCustomerRoutes(getDb))
+    .route("/orders", createOrderRoutes(getDb))
+    .route("/prep", createPrepRoutes(getDb));
+};
 
 export type AppType = ReturnType<typeof createApp>;

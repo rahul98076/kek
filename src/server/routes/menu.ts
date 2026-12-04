@@ -110,9 +110,11 @@ const validateVariantStockItems = (
   return { ok: true };
 };
 
-export const createProductRoutes = (db: Db) =>
+export const createProductRoutes = (getDb: () => Db) =>
   new Hono()
     .get("/", (c) => {
+      const db = getDb();
+
       const productRows = db
         .select()
         .from(products)
@@ -151,6 +153,7 @@ export const createProductRoutes = (db: Db) =>
       return c.json({ products: result });
     })
     .post("/", jsonValidator(createProductSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
 
       try {
@@ -179,6 +182,7 @@ export const createProductRoutes = (db: Db) =>
       }
     })
     .patch("/:id", jsonValidator(updateProductSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
@@ -233,6 +237,7 @@ export const createProductRoutes = (db: Db) =>
       }
     })
     .post("/:productId/variants", jsonValidator(createVariantSchema), (c) => {
+      const db = getDb();
       const productId = parseId(c.req.param("productId"));
 
       if (productId === null) {
@@ -346,8 +351,9 @@ const getStockIdsToCheck = (
     .map((row) => row.stockItemId);
 };
 
-export const createVariantRoutes = (db: Db) =>
+export const createVariantRoutes = (getDb: () => Db) =>
   new Hono().patch("/:id", jsonValidator(updateVariantSchema), (c) => {
+    const db = getDb();
     const id = parseId(c.req.param("id"));
 
     if (id === null) {

@@ -198,15 +198,17 @@ const stockMovementsQueryValidator = validator(
   }
 );
 
-export const createStockRoutes = (db: Db) =>
+export const createStockRoutes = (getDb: () => Db) =>
   new Hono()
     .get("/", stockOnHandQueryValidator, (c) => {
+      const db = getDb();
       const includeInactive = c.req.valid("query").includeInactive === "true";
       const items = listStockOnHand(db, includeInactive);
 
       return c.json({ items });
     })
     .get("/movements", stockMovementsQueryValidator, (c) => {
+      const db = getDb();
       const query = c.req.valid("query");
 
       const result = listStockMovements(db, {
@@ -221,6 +223,7 @@ export const createStockRoutes = (db: Db) =>
       return c.json(result);
     })
     .post("/batch", jsonValidator(logBatchSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
 
       const result = db.transaction(
@@ -272,6 +275,7 @@ export const createStockRoutes = (db: Db) =>
       return c.json({ movement: result.movement, onHand: result.onHand }, 201);
     })
     .post("/adjust", jsonValidator(adjustStockSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
 
       const result = db.transaction(
@@ -323,6 +327,7 @@ export const createStockRoutes = (db: Db) =>
       return c.json({ movement: result.movement, onHand: result.onHand }, 201);
     })
     .post("/convert", jsonValidator(convertStockSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
 
       const result = db.transaction(

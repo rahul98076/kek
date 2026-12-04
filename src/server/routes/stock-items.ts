@@ -196,9 +196,11 @@ const validateStockItemUpdate = (
   return { ok: true };
 };
 
-export const createStockItemRoutes = (db: Db) =>
+export const createStockItemRoutes = (getDb: () => Db) =>
   new Hono()
     .get("/", (c) => {
+      const db = getDb();
+
       const items = db
         .select()
         .from(stockItems)
@@ -208,6 +210,7 @@ export const createStockItemRoutes = (db: Db) =>
       return c.json({ stockItems: items });
     })
     .post("/", jsonValidator(createStockItemSchema), (c) => {
+      const db = getDb();
       const body = c.req.valid("json");
 
       try {
@@ -284,6 +287,7 @@ export const createStockItemRoutes = (db: Db) =>
       }
     })
     .patch("/:id", jsonValidator(updateStockItemSchema), (c) => {
+      const db = getDb();
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
