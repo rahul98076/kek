@@ -12,6 +12,17 @@ const kolkataDateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "2-digit",
 });
 
+const kolkataDateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
 /**
  * Derives display order status from DB status and line `packed_at` timestamps (DESIGN.md 5.1).
  */
@@ -91,6 +102,21 @@ export const todayInKolkata = (now: Date = new Date()): string => {
   const day = parts.find((part) => part.type === "day")?.value ?? "01";
 
   return `${year}-${month}-${day}`;
+};
+
+/**
+ * Returns the current wall-clock date/time in Asia/Kolkata as `YYYY-MM-DDTHH:MM:SS`.
+ */
+export const nowInKolkataLocalDateTime = (now: Date = new Date()): string => {
+  const parts = kolkataDateTimeFormatter.formatToParts(now);
+  const year = parts.find((part) => part.type === "year")?.value ?? "1970";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  const day = parts.find((part) => part.type === "day")?.value ?? "01";
+  const hour = parts.find((part) => part.type === "hour")?.value ?? "00";
+  const minute = parts.find((part) => part.type === "minute")?.value ?? "00";
+  const second = parts.find((part) => part.type === "second")?.value ?? "00";
+
+  return `${year}-${month}-${day}T${hour}:${minute}:${second}`;
 };
 
 /**

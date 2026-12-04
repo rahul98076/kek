@@ -128,3 +128,31 @@
     @apply font-sans;
   }
 }
+
+.kek-calendar .fc {
+  --fc-border-color: var(--border);
+  --fc-page-bg-color: var(--card);
+  --fc-neutral-bg-color: var(--muted);
+  --fc-list-event-hover-bg-color: var(--accent);
+  --fc-today-bg-color: color-mix(in oklch, var(--primary) 6%, transparent);
+  max-width: 100%;
+  font-size: 0.875rem;
+}
+
+.kek-calendar .fc-event {
+  cursor: pointer;
+}
+
+.kek-calendar .fc-daygrid-event {
+  white-space: normal;
+}
+
+.kek-calendar .fc-list-event-title,
+.kek-calendar .fc-list-event-time {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.kek-calendar .fc-scrollgrid {
+  width: 100% !important;
+}

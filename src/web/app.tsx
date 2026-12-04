@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import { AppLayout } from "@/components/app-layout";
 import { MaintenanceError, onDbGenerationChange } from "@/lib/maintenance";
+import { CalendarPage } from "@/routes/calendar/calendar-page";
 import { CustomerDetailPage } from "@/routes/customers/customer-detail-page";
 import { CustomersPage } from "@/routes/customers/customers-page";
 import { InventoryPage } from "@/routes/inventory/inventory-page";
@@ -59,10 +60,7 @@ export const App = () => {
             <Route path="orders/new" element={<OrderFormPage />} />
             <Route path="orders/:id" element={<OrderDetailPage />} />
             <Route path="orders/:id/edit" element={<OrderFormPage />} />
-            <Route
-              path="calendar"
-              element={<PlaceholderPage title="Calendar" />}
-            />
+            <Route path="calendar" element={<CalendarPage />} />
             <Route path="prep" element={<PrepPage />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="menu" element={<MenuPage />} />

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
@@ -17,6 +17,7 @@ import type {
   FulfilmentType,
   PaymentStatus,
 } from "../../shared/domain";
+import { isoDateSchema } from "../../shared/menu";
 import {
   extractPhoneSearchDigits,
   formatOrderNo,
@@ -163,18 +164,64 @@ const parseDateRangeConditions = (
   dueFromRaw: string | undefined,
   dueToRaw: string | undefined,
   conditions: SQL[]
-): void => {
+): { ok: true } | { ok: false; error: string } => {
   const dueFrom = dueFromRaw?.trim() ?? "";
 
   if (dueFrom.length > 0) {
+    if (!isoDateSchema.safeParse(dueFrom).success) {
+      return { ok: false, error: "Invalid dueFrom date (use YYYY-MM-DD)" };
+    }
+
     conditions.push(gte(orders.dueOn, dueFrom));
   }
 
   const dueTo = dueToRaw?.trim() ?? "";
 
   if (dueTo.length > 0) {
+    if (!isoDateSchema.safeParse(dueTo).success) {
+      return { ok: false, error: "Invalid dueTo date (use YYYY-MM-DD)" };
+    }
+
     conditions.push(lte(orders.dueOn, dueTo));
   }
+
+  return { ok: true };
+};
+
+const parseIdsCondition = (
+  idsRaw: string | undefined,
+  conditions: SQL[]
+): { ok: true } | { ok: false; error: string } => {
+  const raw = idsRaw?.trim() ?? "";
+
+  if (raw.length === 0) {
+    return { ok: true };
+  }
+
+  const parts = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+
+  if (parts.length === 0) {
+    return { ok: false, error: "Invalid ids filter" };
+  }
+
+  const parsedIds: number[] = [];
+
+  for (const part of parts) {
+    const id = parseId(part);
+
+    if (id === null) {
+      return { ok: false, error: "Invalid ids filter" };
+    }
+
+    parsedIds.push(id);
+  }
+
+  conditions.push(inArray(orders.id, parsedIds));
+
+  return { ok: true };
 };
 
 const parseFulfilmentFilter = (
@@ -219,6 +266,7 @@ const parsePaymentStatusFilter = (
 };
 
 const parseOrderListFilters = (query: {
+  ids?: string;
   seasonId?: string;
   dueFrom?: string;
   dueTo?: string;
@@ -232,6 +280,12 @@ const parseOrderListFilters = (query: {
   | { ok: false; error: string } => {
   const conditions: SQL[] = [];
 
+  const idsParsed = parseIdsCondition(query.ids, conditions);
+
+  if (!idsParsed.ok) {
+    return idsParsed;
+  }
+
   if (query.seasonId !== undefined && query.seasonId.length > 0) {
     const seasonId = parseId(query.seasonId);
 
@@ -242,7 +296,15 @@ const parseOrderListFilters = (query: {
     conditions.push(eq(orders.seasonId, seasonId));
   }
 
-  parseDateRangeConditions(query.dueFrom, query.dueTo, conditions);
+  const dateRangeParsed = parseDateRangeConditions(
+    query.dueFrom,
+    query.dueTo,
+    conditions
+  );
+
+  if (!dateRangeParsed.ok) {
+    return dateRangeParsed;
+  }
 
   const fulfilmentParsed = parseFulfilmentFilter(query.fulfilment, conditions);
 
@@ -751,6 +813,7 @@ export const createOrderRoutes = (getDb: () => Db) =>
       const db = getDb();
 
       const parsed = parseOrderListFilters({
+        ids: c.req.query("ids"),
         seasonId: c.req.query("seasonId"),
         dueFrom: c.req.query("dueFrom"),
         dueTo: c.req.query("dueTo"),
