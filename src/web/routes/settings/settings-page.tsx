@@ -663,11 +663,19 @@ export const SettingsPage = () => {
               <code className="bg-muted rounded px-1 py-0.5 text-xs">
                 ./data/backups
               </code>{" "}
-              to a second disk or another machine with a host{" "}
+              to another machine. The Windows PC pulls new backups daily with{" "}
               <code className="bg-muted rounded px-1 py-0.5 text-xs">
-                rsync
+                deploy/windows/pull-kek-backups.ps1
               </code>{" "}
-              cron job (see DESIGN.md 9.1). Never copy{" "}
+              into{" "}
+              <code className="bg-muted rounded px-1 py-0.5 text-xs">
+                C:\kek-backups
+              </code>{" "}
+              (setup in{" "}
+              <code className="bg-muted rounded px-1 py-0.5 text-xs">
+                deploy/windows/README.md
+              </code>
+              ). Never copy{" "}
               <code className="bg-muted rounded px-1 py-0.5 text-xs">
                 kek.db
               </code>

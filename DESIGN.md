@@ -389,9 +389,9 @@ Thank you!
 - **Location:** `/data/backups/kek-YYYY-MM-DD-HHmm.db` inside the data volume.
 - **Retention:** Keep 14 daily and 8 weekly backups. Never delete pre-restore backups automatically.
 - **Manual:** "Back up now" and "Download" buttons in Settings.
-- **Off-server copy:** Back up to a second disk or another machine with a host cron job (for example, `rsync` of `./data/backups`). Backups on the same disk do not survive a disk failure.
+- **Off-server copy:** Copy `./data/backups` to another machine. Backups on the same disk do not survive a disk failure. The chosen setup is a Windows PC that pulls new files daily (see section 11).
 - **Never copy the live database:** External jobs copy only finished files in `/data/backups`. They never copy `kek.db`, `kek.db-wal`, or `kek.db-shm` directly, because a copy taken mid-write can be corrupt.
-- Backups write to a temporary name first (`*.db.tmp`) and are renamed only after `integrity_check` passes, so `rsync` never picks up a half-written file.
+- Backups write to a temporary name first (`*.db.tmp`) and are renamed only after `integrity_check` passes, so a copy job never picks up a half-written file.
 
 ### 9.2 Restore
 
@@ -467,6 +467,7 @@ kek/
 │       ├── components/
 │       └── lib/              # API client, formatters
 ├── drizzle/                  # Generated SQL migrations
+├── deploy/windows/           # Backup pull script and setup notes for the Windows PC
 ├── Dockerfile
 ├── docker-compose.yml
 ├── oxlint.config.ts          # From Ultracite, with the anti-slop preset
@@ -483,7 +484,9 @@ The web client calls the API through Hono's typed RPC client, so route changes b
 - **Dockerfile:** Multi-stage on `oven/bun`. Stage 1 installs and builds the UI. Stage 2 copies the server, built UI, and production dependencies.
 - **docker-compose.yml:** One `kek` service, port `3000`, volume `./data:/data`, `restart: unless-stopped`, health check on `/api/health`.
 - **Migrations:** Run automatically at container start.
-- **Tailscale:** Run Tailscale on the host. Use `tailscale serve` to publish port 3000 over HTTPS on your tailnet.
+- **Tailscale:** Run Tailscale on the host. `sudo tailscale serve --bg 3000` publishes the app at `https://servo1.<tailnet>.ts.net/` on the tailnet. Every device that uses kek runs Tailscale.
+- **Off-server copy:** The Windows PC `fox2` pulls new backups daily over Tailscale SSH with `deploy/windows/pull-kek-backups.ps1` into `C:\kek-backups` and keeps every copy. Setup is in `deploy/windows/README.md`.
+- **Start and update:** `docker compose up -d --build` from the repo directory. Docker starts at boot, and the container restarts unless stopped.
 - **PWA note:** Phones install PWAs only over HTTPS. The Tailscale HTTPS address works for install. Plain `http://` LAN access still works in the browser without install.
 - **Security note:** There is no login, so never forward the port to the public internet.
 
