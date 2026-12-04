@@ -1,32 +1,48 @@
-import { hc } from "hono/client";
-import { useEffect, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
-import type { AppType } from "../server/app";
+import { AppLayout } from "@/components/app-layout";
+import { MenuPage } from "@/routes/menu/menu-page";
+import { PlaceholderPage } from "@/routes/placeholder";
 
-const api = hc<AppType>("/");
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      retry: 1,
+    },
+  },
+});
 
-type Health = "checking" | "ok" | "down";
-
-export const App = () => {
-  const [health, setHealth] = useState<Health>("checking");
-
-  useEffect(() => {
-    const check = async () => {
-      try {
-        const res = await api.api.health.$get();
-        setHealth(res.ok ? "ok" : "down");
-      } catch {
-        setHealth("down");
-      }
-    };
-
-    void check();
-  }, []);
-
-  return (
-    <main className="mx-auto max-w-xl p-6">
-      <h1 className="text-2xl font-semibold">kek</h1>
-      <p className="mt-2 text-gray-600">Server: {health}</p>
-    </main>
-  );
-};
+export const App = () => (
+  <QueryClientProvider client={queryClient}>
+    <BrowserRouter>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<Navigate to="/orders" replace />} />
+          <Route path="orders" element={<PlaceholderPage title="Orders" />} />
+          <Route
+            path="calendar"
+            element={<PlaceholderPage title="Calendar" />}
+          />
+          <Route path="prep" element={<PlaceholderPage title="Prep" />} />
+          <Route
+            path="inventory"
+            element={<PlaceholderPage title="Inventory" />}
+          />
+          <Route path="menu" element={<MenuPage />} />
+          <Route
+            path="customers"
+            element={<PlaceholderPage title="Customers" />}
+          />
+          <Route path="reports" element={<PlaceholderPage title="Reports" />} />
+          <Route
+            path="settings"
+            element={<PlaceholderPage title="Settings" />}
+          />
+          <Route path="*" element={<Navigate to="/orders" replace />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  </QueryClientProvider>
+);
