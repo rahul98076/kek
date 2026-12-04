@@ -332,7 +332,7 @@ const CHRISTMAS_2026 = {
   name: "Christmas 2026",
   orderPrefix: "XMAS26",
   startsOn: "2026-12-01",
-  endsOn: "2027-01-31",
+  endsOn: "2026-12-31",
   isActive: true,
 };
 

@@ -295,6 +295,8 @@ No floating-point values are stored or summed.
 
 ### 7.2 Order form (create and edit)
 
+- Season picker. On a new order it defaults to the season whose dates include the due date. If no season matches (for example, a January order), it defaults to the active season. You can change it on any order.
+- The order number comes from the season chosen at the first save. Changing the season later keeps the number, so printed slips and WhatsApp messages stay correct.
 - Customer autocomplete by name or phone. Creates a new customer inline when there is no match.
 - Placed date (defaults to today), due date, optional exact time, optional slot, pickup or delivery, address (prefilled from customer), delivery partner.
 - Optional delivery fee with a choice: "Add to bill" (counts in total and balance) or "Customer pays rider" (shown on the order, not counted in total).
@@ -315,7 +317,7 @@ No floating-point values are stored or summed.
 
 ### 7.4 Prep (what to make)
 
-- Pick a date range (default: today to end of season).
+- Pick a date range. The default runs from today to the later of the season end date and the latest due date of any open order in that season, so late orders (such as a January Christmas order) still appear.
 - For each stock item:
   - **Needed:** Sum of components from unpacked lines on non-cancelled orders due in range. Boxes are broken down into their sweets.
   - **In stock:** Current on-hand from the ledger.
@@ -514,6 +516,6 @@ None.
 - **Discounts:** Supported per order, optional, blank by default.
 - **Eggless prices:** Eggless items cost the same as the regular ones.
 - **Box chocolates:** Assorted boxes use Plain Chocolates (50 g Small, 100 g Large). Plain Chocolates are box-only, with a reference price of Rs. 1,500 per kg for the custom box price hint.
-- **Season dates:** Christmas 2026 runs from 1 Dec 2026 to 31 Jan 2027. Dates only pick the default season, prep range, and report filter. They never block an order.
+- **Season dates:** Christmas 2026 runs from 1 Dec to 31 Dec 2026. Dates only pick the default season and the default prep range. They never block an order. Rare January orders default to the active season (Christmas) and count in its reports, because reports group by the order's season, not by date.
 - **Order cutoff:** Not tracked.
 - **Easter:** Planned after Christmas ends.
