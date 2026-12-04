@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { createApp } from "./app";
 import { createDbManager } from "./db/manager";
 import { seedMenu } from "./db/seed";
+import { startBackupScheduler } from "./services/backups";
 
 const WEB_ROOT = "./dist/web";
 
@@ -12,6 +13,8 @@ const dbManager = createDbManager();
 if (seedMenu(dbManager.getDb())) {
   console.log("Seeded starter menu.");
 }
+
+startBackupScheduler(dbManager);
 
 const server = new Hono()
   .route("/", createApp(dbManager))
