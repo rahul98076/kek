@@ -96,6 +96,11 @@ type BackupStatusResponse = InferResponseType<
   200
 >;
 
+type BusinessSettingsResponse = InferResponseType<
+  typeof api.api.settings.$get,
+  200
+>;
+
 export type StockItem = StockItemsResponse["stockItems"][number];
 
 export type StockOnHandItem = StockOnHandResponse["items"][number];
@@ -135,6 +140,8 @@ export type PrepContributorData = PrepRowData["overdueContributors"][number];
 export type BackupItem = BackupsListResponse["backups"][number];
 
 export type BackupStatusData = BackupStatusResponse;
+
+export type BusinessSettingsData = BusinessSettingsResponse["settings"];
 
 export const menuQueryKeys = {
   stockItems: ["stock-items"] as const,
@@ -191,4 +198,9 @@ export const backupQueryKeys = {
   all: ["backups"] as const,
   list: ["backups", "list"] as const,
   status: ["backups", "status"] as const,
+};
+
+export const settingsQueryKeys = {
+  all: ["settings"] as const,
+  business: ["settings", "business"] as const,
 };

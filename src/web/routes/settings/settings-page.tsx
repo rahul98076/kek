@@ -38,6 +38,7 @@ import { ErrorBanner } from "@/routes/menu/form-controls";
 import { BACKUP_KINDS } from "../../../shared/backups";
 import type { BackupKind } from "../../../shared/backups";
 import { DeleteBackupDialog, RestoreConfirmDialog } from "./backup-dialogs";
+import { BusinessDetailsCard } from "./business-details-card";
 
 type RestoreTarget =
   | { kind: "existing"; name: string }
@@ -487,9 +488,12 @@ export const SettingsPage = () => {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Automatic and manual backups, safe restore, and CSV exports.
+          Business details, automatic and manual backups, safe restore, and CSV
+          exports.
         </p>
       </div>
+
+      <BusinessDetailsCard />
 
       {notice !== null && (
         <output className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-950 dark:text-emerald-200">
