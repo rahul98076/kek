@@ -35,7 +35,7 @@ interface PaymentDialogProps {
   orderNo: string;
   defaultBalance?: number;
   payment: OrderPayment | null;
-  orderUpdatedAt?: number;
+  orderUpdatedAt: number;
   onSaved?: (order: OrderDetail) => void;
   onConflict?: () => void;
 }

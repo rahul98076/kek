@@ -17,6 +17,7 @@ import {
   orderQueryKeys,
   readApiError,
   readApiErrorDetails,
+  stockQueryKeys,
 } from "@/lib/api";
 import type {
   CustomerListItem,
@@ -46,9 +47,12 @@ import type {
 import { computeOrderMoney, percentToRupees } from "../../../shared/money";
 import { todayInKolkata } from "../../../shared/order-logic";
 import { pickDefaultSeason } from "../../../shared/season";
+import { findPackedLinesToUnpack } from "../../../shared/stock-logic";
+import type { PackedLineUnpackNotice } from "../../../shared/stock-logic";
 import { CustomerPicker } from "./customer-picker";
 import { DuplicateCheckDialog } from "./duplicate-check-dialog";
 import { LineItemEditor } from "./line-item-editor";
+import { UnpackLinesConfirmDialog } from "./order-action-dialogs";
 import {
   OrderDiscountNotesCard,
   OrderPaymentsSection,
@@ -620,6 +624,7 @@ const useOrderFormSubmit = ({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
         queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
       ]);
       void navigate(`/orders/${savedId}`);
     },
@@ -796,6 +801,12 @@ const OrderFormContent = ({
   >([]);
 
   const [duplicateDialogOpen, setDuplicateDialogOpen] = useState(false);
+
+  const [unpackNotices, setUnpackNotices] = useState<PackedLineUnpackNotice[]>(
+    []
+  );
+
+  const [unpackDialogOpen, setUnpackDialogOpen] = useState(false);
 
   const seasonVariantIds = useMemo(() => {
     const selected = seasons.find((season) => String(season.id) === seasonId);
@@ -978,6 +989,20 @@ const OrderFormContent = ({
       return;
     }
 
+    if (existingOrder !== null && existingOrder.status === "open") {
+      const notices = findPackedLinesToUnpack(
+        existingOrder.lines,
+        built.payload.lines
+      );
+
+      if (notices.length > 0) {
+        setUnpackNotices(notices);
+        setUnpackDialogOpen(true);
+
+        return;
+      }
+    }
+
     duplicateCheckMutation.mutate();
   };
 
@@ -1156,6 +1181,17 @@ const OrderFormContent = ({
         }}
         onSaveAnyway={() => {
           saveMutation.mutate();
+        }}
+      />
+
+      <UnpackLinesConfirmDialog
+        open={unpackDialogOpen}
+        onOpenChange={setUnpackDialogOpen}
+        notices={unpackNotices}
+        isSaving={isSubmitting}
+        onConfirm={() => {
+          setUnpackDialogOpen(false);
+          duplicateCheckMutation.mutate();
         }}
       />
     </form>

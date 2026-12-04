@@ -9,6 +9,7 @@ import {
   normalizePhone,
 } from "../../shared/order-logic";
 import type { OrderLineInput } from "../../shared/orders";
+import { computeLineStockNeeds } from "../../shared/stock-logic";
 import type { Db } from "../db/client";
 import {
   customers,
@@ -391,6 +392,7 @@ export const loadOrderDetail = (
 };
 
 export interface ResolvedOrderLine {
+  id?: number;
   variantId: number | null;
   nameSnapshot: string;
   quantity: number;
@@ -505,8 +507,10 @@ const mapExistingComponents = (
 
 const resolveCustomOrderLine = (
   line: OrderLineInput,
-  preservedExisting: HydratedOrderLine | undefined
+  preservedExisting: HydratedOrderLine | undefined,
+  matchedExistingId: number | undefined
 ): ResolvedOrderLine => ({
+  id: matchedExistingId,
   variantId: null,
   nameSnapshot:
     line.nameSnapshot ?? preservedExisting?.nameSnapshot ?? "Custom item",
@@ -526,7 +530,8 @@ const resolveVariantOrderLine = (
   line: OrderLineInput,
   variantId: number,
   variant: VariantLookupEntry,
-  preservedExisting: HydratedOrderLine | undefined
+  preservedExisting: HydratedOrderLine | undefined,
+  matchedExistingId: number | undefined
 ): ResolvedOrderLine => {
   const isEggless =
     line.isEggless ?? preservedExisting?.isEggless ?? variant.isEggless;
@@ -545,6 +550,7 @@ const resolveVariantOrderLine = (
       : mapExistingComponents(preservedExisting);
 
   return {
+    id: matchedExistingId,
     variantId,
     nameSnapshot,
     quantity: line.quantity,
@@ -568,6 +574,20 @@ const resolveSingleOrderLine = (
   const existingLine =
     line.id === undefined ? undefined : existingLinesById?.get(line.id);
 
+  if (
+    existingLinesById !== undefined &&
+    line.id !== undefined &&
+    existingLine === undefined
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Order line not found on this order",
+    };
+  }
+
+  const matchedExistingId = existingLine?.id;
+
   const preservedExisting =
     existingLine !== undefined && existingLine.variantId === variantId
       ? existingLine
@@ -576,7 +596,7 @@ const resolveSingleOrderLine = (
   if (variantId === null) {
     return {
       ok: true,
-      line: resolveCustomOrderLine(line, preservedExisting),
+      line: resolveCustomOrderLine(line, preservedExisting, matchedExistingId),
     };
   }
 
@@ -592,7 +612,13 @@ const resolveSingleOrderLine = (
 
   return {
     ok: true,
-    line: resolveVariantOrderLine(line, variantId, variant, preservedExisting),
+    line: resolveVariantOrderLine(
+      line,
+      variantId,
+      variant,
+      preservedExisting,
+      matchedExistingId
+    ),
   };
 };
 
@@ -639,6 +665,16 @@ export const resolveOrderLines = (
 
     if (!single.ok) {
       return single;
+    }
+
+    try {
+      computeLineStockNeeds(single.line);
+    } catch {
+      return {
+        ok: false,
+        status: 400,
+        error: "Line stock quantity exceeds the maximum supported value",
+      };
     }
 
     resolved.push(single.line);

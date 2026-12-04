@@ -3,6 +3,7 @@ import type {
   DeliveryPartner,
   DerivedOrderStatus,
   FulfilmentType,
+  MovementReason,
   PaymentMethod,
   PaymentStatus,
   ProductCategory,
@@ -70,4 +71,13 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   upi: "UPI",
   bank: "Bank transfer",
   other: "Other",
+};
+
+export const MOVEMENT_REASON_LABELS: Record<MovementReason, string> = {
+  batch: "Batch",
+  pack: "Pack",
+  unpack: "Unpack",
+  adjust: "Adjust",
+  convert: "Convert",
+  restock_cancel: "Restock (cancel)",
 };

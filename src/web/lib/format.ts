@@ -23,6 +23,15 @@ const dayMonthFormatter = new Intl.DateTimeFormat("en-IN", {
   timeZone: "UTC",
 });
 
+const dateTimeFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Kolkata",
+});
+
 const ISO_DATE_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
 
 export const formatRupees = (amount: number): string =>
@@ -32,15 +41,35 @@ export const formatRupees = (amount: number): string =>
 
 /**
  * Formats weights and counts for display (DESIGN.md 6.1):
- * grams of 1000 or more show as kg with up to 2 decimals.
+ * grams of 1000 or more (by magnitude) show as kg with up to 2 decimals.
  */
 export const formatQuantity = (quantity: number, unit: StockUnit): string => {
-  if (unit === "g" && quantity >= 1000) {
+  if (unit === "g" && Math.abs(quantity) >= 1000) {
     return `${kgFormatter.format(quantity / 1000)} kg`;
   }
 
   return `${inrFormatter.format(quantity)} ${unit}`;
 };
+
+export const formatSignedQuantity = (
+  delta: number,
+  unit: StockUnit
+): string => {
+  const formatted = formatQuantity(Math.abs(delta), unit);
+
+  if (delta > 0) {
+    return `+${formatted}`;
+  }
+
+  if (delta < 0) {
+    return `-${formatted}`;
+  }
+
+  return formatted;
+};
+
+export const formatTimestamp = (epochMs: number): string =>
+  dateTimeFormatter.format(new Date(epochMs));
 
 export const formatComponent = (
   quantity: number,

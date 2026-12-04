@@ -69,12 +69,30 @@ type OrderDetailResponse = InferResponseType<
   200
 >;
 
+type StockOnHandResponse = InferResponseType<typeof api.api.stock.$get, 200>;
+
+type StockMovementsResponse = InferResponseType<
+  typeof api.api.stock.movements.$get,
+  200
+>;
+
+type PackAllResponse = InferResponseType<
+  (typeof api.api.orders)[":id"]["pack-all"]["$post"],
+  200
+>;
+
 type DuplicateCheckResponse = InferResponseType<
   (typeof api.api.orders)["duplicate-check"]["$post"],
   200
 >;
 
 export type StockItem = StockItemsResponse["stockItems"][number];
+
+export type StockOnHandItem = StockOnHandResponse["items"][number];
+
+export type StockMovementItem = StockMovementsResponse["movements"][number];
+
+export type NegativeStockWarningItem = PackAllResponse["negativeStock"][number];
 
 export type ProductWithVariants = ProductsResponse["products"][number];
 
@@ -120,6 +138,22 @@ export interface OrderListFilters {
   egglessOnly: boolean;
   search: string;
 }
+
+export interface StockMovementFilters {
+  stockItemId: string;
+  reason: string;
+  from: string;
+  to: string;
+  limit: number;
+  offset: number;
+}
+
+export const stockQueryKeys = {
+  all: ["stock"] as const,
+  onHand: ["stock", "on-hand"] as const,
+  movements: (filters: StockMovementFilters) =>
+    ["stock", "movements", filters] as const,
+};
 
 export const orderQueryKeys = {
   all: ["orders"] as const,

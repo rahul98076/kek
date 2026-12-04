@@ -27,13 +27,17 @@ import {
   todayInKolkata,
 } from "../../shared/order-logic";
 import {
+  cancelOrderSchema,
+  completeOrderSchema,
   createOrderSchema,
   createPaymentSchema,
   duplicateCheckSchema,
+  orderActionSchema,
   updateOrderSchema,
   updatePaymentSchema,
 } from "../../shared/orders";
 import { pickDefaultSeason } from "../../shared/season";
+import { hasLineStockFootprintChanged } from "../../shared/stock-logic";
 import type { Db } from "../db/client";
 import {
   customers,
@@ -54,9 +58,14 @@ import {
   resolveOrderLines,
 } from "../services/orders";
 import type {
+  HydratedOrderLine,
   HydratedOrderSummary,
   ResolvedOrderLine,
 } from "../services/orders";
+import {
+  findNegativeStockWarnings,
+  writeLineStockMovements,
+} from "../services/stock";
 
 const NON_DIGITS_RE = /\D/gu;
 
@@ -512,10 +521,139 @@ const checkEditLocks = (
   return { ok: true };
 };
 
+const insertLineComponents = (
+  tx: Tx,
+  orderLineId: number,
+  components: readonly { stockItemId: number; quantityPerUnit: number }[]
+): void => {
+  for (const component of components) {
+    tx.insert(orderLineComponents)
+      .values({
+        orderLineId,
+        stockItemId: component.stockItemId,
+        quantityPerUnit: component.quantityPerUnit,
+      })
+      .run();
+  }
+};
+
+const syncOpenOrderLines = (
+  tx: Tx,
+  existing: HydratedOrderSummary,
+  nextLines: readonly ResolvedOrderLine[],
+  now: Date
+): void => {
+  const existingById = new Map(existing.lines.map((line) => [line.id, line]));
+  const keptLineIds = new Set<number>();
+
+  for (const line of nextLines) {
+    if (line.id !== undefined && existingById.has(line.id)) {
+      keptLineIds.add(line.id);
+    }
+  }
+
+  for (const existingLine of existing.lines) {
+    if (keptLineIds.has(existingLine.id)) {
+      continue;
+    }
+
+    if (existingLine.packedAt !== null) {
+      writeLineStockMovements(tx, {
+        lineId: existingLine.id,
+        quantity: existingLine.quantity,
+        components: existingLine.components,
+        direction: "in",
+        reason: "unpack",
+        note: `Removed from ${existing.orderNo} — ${existingLine.nameSnapshot}`,
+        createdAt: now,
+      });
+    }
+
+    tx.delete(orderLines).where(eq(orderLines.id, existingLine.id)).run();
+  }
+
+  for (let index = 0; index < nextLines.length; index += 1) {
+    const nextLine = nextLines[index];
+
+    if (nextLine === undefined) {
+      continue;
+    }
+
+    const existingLine =
+      nextLine.id === undefined ? undefined : existingById.get(nextLine.id);
+
+    if (existingLine === undefined) {
+      const inserted = tx
+        .insert(orderLines)
+        .values({
+          orderId: existing.id,
+          variantId: nextLine.variantId,
+          nameSnapshot: nextLine.nameSnapshot,
+          quantity: nextLine.quantity,
+          unitPrice: nextLine.unitPrice,
+          isEggless: nextLine.isEggless,
+          isCustomBox: nextLine.isCustomBox,
+          notes: nextLine.notes,
+          packedAt: null,
+          sortOrder: index,
+        })
+        .returning({ id: orderLines.id })
+        .get();
+
+      insertLineComponents(tx, inserted.id, nextLine.components);
+      continue;
+    }
+
+    const footprintChanged = hasLineStockFootprintChanged(
+      existingLine,
+      nextLine
+    );
+
+    let nextPackedAt =
+      existingLine.packedAt === null ? null : new Date(existingLine.packedAt);
+
+    if (existingLine.packedAt !== null && footprintChanged) {
+      writeLineStockMovements(tx, {
+        lineId: existingLine.id,
+        quantity: existingLine.quantity,
+        components: existingLine.components,
+        direction: "in",
+        reason: "unpack",
+        note: `Edited ${existing.orderNo}`,
+        createdAt: now,
+      });
+      nextPackedAt = null;
+    }
+
+    tx.update(orderLines)
+      .set({
+        variantId: nextLine.variantId,
+        nameSnapshot: nextLine.nameSnapshot,
+        quantity: nextLine.quantity,
+        unitPrice: nextLine.unitPrice,
+        isEggless: nextLine.isEggless,
+        isCustomBox: nextLine.isCustomBox,
+        notes: nextLine.notes,
+        packedAt: nextPackedAt,
+        sortOrder: index,
+      })
+      .where(eq(orderLines.id, existingLine.id))
+      .run();
+
+    if (footprintChanged) {
+      tx.delete(orderLineComponents)
+        .where(eq(orderLineComponents.orderLineId, existingLine.id))
+        .run();
+      insertLineComponents(tx, existingLine.id, nextLine.components);
+    }
+  }
+};
+
 const syncLinesForUpdate = (
   tx: Tx,
   existing: HydratedOrderSummary,
-  nextLines: readonly ResolvedOrderLine[]
+  nextLines: readonly ResolvedOrderLine[],
+  now: Date
 ): void => {
   if (existing.status === "cancelled") {
     // Notes stay editable on cancelled orders; keep all other line fields intact.
@@ -554,14 +692,66 @@ const syncLinesForUpdate = (
     return;
   }
 
-  // Phase 4 will unpack any packed lines (writing `unpack` stock movements)
-  // before replacing edited lines so stock counts stay accurate.
-  tx.delete(orderLines).where(eq(orderLines.orderId, existing.id)).run();
-  insertOrderLinesAndComponents(tx, existing.id, nextLines);
+  syncOpenOrderLines(tx, existing, nextLines, now);
 };
 
+const packLinesInTx = (
+  tx: Tx,
+  orderNo: string,
+  linesToPack: readonly HydratedOrderLine[],
+  now: Date
+): number[] => {
+  const affectedStockIds: number[] = [];
+
+  for (const line of linesToPack) {
+    const lineAffected = writeLineStockMovements(tx, {
+      lineId: line.id,
+      quantity: line.quantity,
+      components: line.components,
+      direction: "out",
+      reason: "pack",
+      note: orderNo,
+      createdAt: now,
+    });
+
+    for (const stockId of lineAffected) {
+      affectedStockIds.push(stockId);
+    }
+
+    tx.update(orderLines)
+      .set({ packedAt: now })
+      .where(eq(orderLines.id, line.id))
+      .run();
+  }
+
+  return affectedStockIds;
+};
+
+const deleteOrderQuerySchema = z.object({
+  updatedAt: z.string().min(1, "updatedAt is required"),
+  returnStock: z.enum(["true", "false"]).optional(),
+});
+
+const deleteOrderQueryValidator = validator(
+  "query",
+  (value: { updatedAt?: string; returnStock?: string }, c) => {
+    const parsed = deleteOrderQuerySchema.safeParse(value);
+
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: parsed.error.issues[0]?.message ?? "Invalid query parameters",
+        },
+        400
+      );
+    }
+
+    return parsed.data;
+  }
+);
+
 const deletePaymentQuerySchema = z.object({
-  orderUpdatedAt: z.string().optional(),
+  orderUpdatedAt: z.string().min(1, "orderUpdatedAt is required"),
 });
 
 const deletePaymentQueryValidator = validator(
@@ -570,7 +760,12 @@ const deletePaymentQueryValidator = validator(
     const parsed = deletePaymentQuerySchema.safeParse(value);
 
     if (!parsed.success) {
-      return c.json({ error: "Invalid query parameters" }, 400);
+      return c.json(
+        {
+          error: parsed.error.issues[0]?.message ?? "Invalid query parameters",
+        },
+        400
+      );
     }
 
     return parsed.data;
@@ -1053,7 +1248,7 @@ export const createOrderRoutes = (db: Db) =>
             .where(eq(orders.id, id))
             .run();
 
-          syncLinesForUpdate(tx, existing, lineResolution.lines);
+          syncLinesForUpdate(tx, existing, lineResolution.lines, updatedAt);
 
           const hydrated = loadOrderDetail(tx, id);
 
@@ -1093,16 +1288,463 @@ export const createOrderRoutes = (db: Db) =>
 
       return c.json({ order: result.order });
     })
-    .post("/:id/cancel", (c) => {
-      if (isCrossSiteBrowserRequest(c.req.raw.headers)) {
-        return c.json({ error: "Cross-site requests are not allowed" }, 403);
+    .post("/:id/lines/:lineId/pack", jsonValidator(orderActionSchema), (c) => {
+      const id = parseId(c.req.param("id"));
+      const lineId = parseId(c.req.param("lineId"));
+
+      if (id === null || lineId === null) {
+        return c.json({ error: "Invalid order or line id" }, 400);
       }
 
+      const body = c.req.valid("json");
+
+      const result = db.transaction(
+        (tx) => {
+          const existing = loadOrderDetail(tx, id);
+
+          if (existing === null) {
+            return {
+              ok: false as const,
+              status: 404 as const,
+              error: "Order not found",
+            };
+          }
+
+          if (existing.updatedAt !== body.updatedAt) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              code: "conflict" as const,
+              error: "This order was changed on another device",
+            };
+          }
+
+          if (existing.status !== "open") {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              error: "Only open orders can be packed",
+            };
+          }
+
+          const line = existing.lines.find((item) => item.id === lineId);
+
+          if (line === undefined) {
+            return {
+              ok: false as const,
+              status: 404 as const,
+              error: "Order line not found",
+            };
+          }
+
+          if (line.packedAt !== null) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              error: "Line is already packed",
+            };
+          }
+
+          const now = nextUpdatedAt(new Date(existing.updatedAt));
+
+          const affectedStockIds = packLinesInTx(
+            tx,
+            existing.orderNo,
+            [line],
+            now
+          );
+
+          tx.update(orders)
+            .set({ updatedAt: now })
+            .where(eq(orders.id, id))
+            .run();
+
+          const hydrated = loadOrderDetail(tx, id);
+
+          if (hydrated === null) {
+            return {
+              ok: false as const,
+              status: 500 as const,
+              error: "Failed to load updated order",
+            };
+          }
+
+          const negativeStock = findNegativeStockWarnings(tx, affectedStockIds);
+
+          return { ok: true as const, order: hydrated, negativeStock };
+        },
+        { behavior: "immediate" }
+      );
+
+      if (!result.ok) {
+        if ("code" in result) {
+          return c.json(
+            { code: result.code, error: result.error },
+            result.status
+          );
+        }
+
+        return c.json({ error: result.error }, result.status);
+      }
+
+      return c.json({
+        order: result.order,
+        negativeStock: result.negativeStock,
+      });
+    })
+    .post(
+      "/:id/lines/:lineId/unpack",
+      jsonValidator(orderActionSchema),
+      (c) => {
+        const id = parseId(c.req.param("id"));
+        const lineId = parseId(c.req.param("lineId"));
+
+        if (id === null || lineId === null) {
+          return c.json({ error: "Invalid order or line id" }, 400);
+        }
+
+        const body = c.req.valid("json");
+
+        const result = db.transaction(
+          (tx) => {
+            const existing = loadOrderDetail(tx, id);
+
+            if (existing === null) {
+              return {
+                ok: false as const,
+                status: 404 as const,
+                error: "Order not found",
+              };
+            }
+
+            if (existing.updatedAt !== body.updatedAt) {
+              return {
+                ok: false as const,
+                status: 409 as const,
+                code: "conflict" as const,
+                error: "This order was changed on another device",
+              };
+            }
+
+            if (existing.status !== "open") {
+              return {
+                ok: false as const,
+                status: 409 as const,
+                error: "Only open orders can be unpacked",
+              };
+            }
+
+            const line = existing.lines.find((item) => item.id === lineId);
+
+            if (line === undefined) {
+              return {
+                ok: false as const,
+                status: 404 as const,
+                error: "Order line not found",
+              };
+            }
+
+            if (line.packedAt === null) {
+              return {
+                ok: false as const,
+                status: 409 as const,
+                error: "Line is not packed",
+              };
+            }
+
+            const now = nextUpdatedAt(new Date(existing.updatedAt));
+
+            const affectedStockIds = writeLineStockMovements(tx, {
+              lineId: line.id,
+              quantity: line.quantity,
+              components: line.components,
+              direction: "in",
+              reason: "unpack",
+              note: existing.orderNo,
+              createdAt: now,
+            });
+
+            tx.update(orderLines)
+              .set({ packedAt: null })
+              .where(eq(orderLines.id, line.id))
+              .run();
+
+            tx.update(orders)
+              .set({ updatedAt: now })
+              .where(eq(orders.id, id))
+              .run();
+
+            const hydrated = loadOrderDetail(tx, id);
+
+            if (hydrated === null) {
+              return {
+                ok: false as const,
+                status: 500 as const,
+                error: "Failed to load updated order",
+              };
+            }
+
+            const negativeStock = findNegativeStockWarnings(
+              tx,
+              affectedStockIds
+            );
+
+            return { ok: true as const, order: hydrated, negativeStock };
+          },
+          { behavior: "immediate" }
+        );
+
+        if (!result.ok) {
+          if ("code" in result) {
+            return c.json(
+              { code: result.code, error: result.error },
+              result.status
+            );
+          }
+
+          return c.json({ error: result.error }, result.status);
+        }
+
+        return c.json({
+          order: result.order,
+          negativeStock: result.negativeStock,
+        });
+      }
+    )
+    .post("/:id/pack-all", jsonValidator(orderActionSchema), (c) => {
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
         return c.json({ error: "Invalid order id" }, 400);
       }
+
+      const body = c.req.valid("json");
+
+      const result = db.transaction(
+        (tx) => {
+          const existing = loadOrderDetail(tx, id);
+
+          if (existing === null) {
+            return {
+              ok: false as const,
+              status: 404 as const,
+              error: "Order not found",
+            };
+          }
+
+          if (existing.updatedAt !== body.updatedAt) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              code: "conflict" as const,
+              error: "This order was changed on another device",
+            };
+          }
+
+          if (existing.status !== "open") {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              error: "Only open orders can be packed",
+            };
+          }
+
+          const unpackedLines = existing.lines.filter(
+            (line) => line.packedAt === null
+          );
+
+          if (unpackedLines.length === 0) {
+            return {
+              ok: true as const,
+              order: existing,
+              packedLineCount: 0,
+              negativeStock: [],
+            };
+          }
+
+          const now = nextUpdatedAt(new Date(existing.updatedAt));
+
+          const affectedStockIds = packLinesInTx(
+            tx,
+            existing.orderNo,
+            unpackedLines,
+            now
+          );
+
+          tx.update(orders)
+            .set({ updatedAt: now })
+            .where(eq(orders.id, id))
+            .run();
+
+          const hydrated = loadOrderDetail(tx, id);
+
+          if (hydrated === null) {
+            return {
+              ok: false as const,
+              status: 500 as const,
+              error: "Failed to load updated order",
+            };
+          }
+
+          const negativeStock = findNegativeStockWarnings(tx, affectedStockIds);
+
+          return {
+            ok: true as const,
+            order: hydrated,
+            packedLineCount: unpackedLines.length,
+            negativeStock,
+          };
+        },
+        { behavior: "immediate" }
+      );
+
+      if (!result.ok) {
+        if ("code" in result) {
+          return c.json(
+            { code: result.code, error: result.error },
+            result.status
+          );
+        }
+
+        return c.json({ error: result.error }, result.status);
+      }
+
+      return c.json({
+        order: result.order,
+        packedLineCount: result.packedLineCount,
+        negativeStock: result.negativeStock,
+      });
+    })
+    .post("/:id/complete", jsonValidator(completeOrderSchema), (c) => {
+      const id = parseId(c.req.param("id"));
+
+      if (id === null) {
+        return c.json({ error: "Invalid order id" }, 400);
+      }
+
+      const body = c.req.valid("json");
+
+      const result = db.transaction(
+        (tx) => {
+          const existing = loadOrderDetail(tx, id);
+
+          if (existing === null) {
+            return {
+              ok: false as const,
+              status: 404 as const,
+              error: "Order not found",
+            };
+          }
+
+          if (existing.updatedAt !== body.updatedAt) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              code: "conflict" as const,
+              error: "This order was changed on another device",
+            };
+          }
+
+          if (existing.status !== "open") {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              error: "Only open orders can be completed",
+            };
+          }
+
+          const unpackedLines = existing.lines.filter(
+            (line) => line.packedAt === null
+          );
+
+          if (unpackedLines.length > 0 && !body.packRemaining) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              code: "unpacked_lines" as const,
+              error:
+                "Order has unpacked lines. Confirm to pack remaining lines before completing.",
+              unpackedLines: unpackedLines.map((line) => ({
+                id: line.id,
+                nameSnapshot: line.nameSnapshot,
+                quantity: line.quantity,
+              })),
+            };
+          }
+
+          const now = nextUpdatedAt(new Date(existing.updatedAt));
+
+          const affectedStockIds =
+            unpackedLines.length > 0
+              ? packLinesInTx(tx, existing.orderNo, unpackedLines, now)
+              : [];
+
+          tx.update(orders)
+            .set({
+              status: "completed",
+              updatedAt: now,
+            })
+            .where(eq(orders.id, id))
+            .run();
+
+          const hydrated = loadOrderDetail(tx, id);
+
+          if (hydrated === null) {
+            return {
+              ok: false as const,
+              status: 500 as const,
+              error: "Failed to load completed order",
+            };
+          }
+
+          const negativeStock = findNegativeStockWarnings(tx, affectedStockIds);
+
+          return {
+            ok: true as const,
+            order: hydrated,
+            packedLineCount: unpackedLines.length,
+            negativeStock,
+          };
+        },
+        { behavior: "immediate" }
+      );
+
+      if (!result.ok) {
+        if ("unpackedLines" in result) {
+          return c.json(
+            {
+              code: result.code,
+              error: result.error,
+              unpackedLines: result.unpackedLines,
+            },
+            result.status
+          );
+        }
+
+        if ("code" in result) {
+          return c.json(
+            { code: result.code, error: result.error },
+            result.status
+          );
+        }
+
+        return c.json({ error: result.error }, result.status);
+      }
+
+      return c.json({
+        order: result.order,
+        packedLineCount: result.packedLineCount,
+        negativeStock: result.negativeStock,
+      });
+    })
+    .post("/:id/reopen", jsonValidator(orderActionSchema), (c) => {
+      const id = parseId(c.req.param("id"));
+
+      if (id === null) {
+        return c.json({ error: "Invalid order id" }, 400);
+      }
+
+      const body = c.req.valid("json");
 
       const result = db.transaction(
         (tx) => {
@@ -1120,6 +1762,95 @@ export const createOrderRoutes = (db: Db) =>
             };
           }
 
+          if (existing.updatedAt.getTime() !== body.updatedAt) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              code: "conflict" as const,
+              error: "This order was changed on another device",
+            };
+          }
+
+          if (existing.status !== "completed") {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              error: "Only completed orders can be reopened",
+            };
+          }
+
+          const now = nextUpdatedAt(existing.updatedAt);
+
+          tx.update(orders)
+            .set({
+              status: "open",
+              updatedAt: now,
+            })
+            .where(eq(orders.id, id))
+            .run();
+
+          const hydrated = loadOrderDetail(tx, id);
+
+          if (hydrated === null) {
+            return {
+              ok: false as const,
+              status: 500 as const,
+              error: "Failed to load reopened order",
+            };
+          }
+
+          return { ok: true as const, order: hydrated };
+        },
+        { behavior: "immediate" }
+      );
+
+      if (!result.ok) {
+        if ("code" in result) {
+          return c.json(
+            { code: result.code, error: result.error },
+            result.status
+          );
+        }
+
+        return c.json({ error: result.error }, result.status);
+      }
+
+      return c.json({ order: result.order });
+    })
+    .post("/:id/cancel", jsonValidator(cancelOrderSchema), (c) => {
+      if (isCrossSiteBrowserRequest(c.req.raw.headers)) {
+        return c.json({ error: "Cross-site requests are not allowed" }, 403);
+      }
+
+      const id = parseId(c.req.param("id"));
+
+      if (id === null) {
+        return c.json({ error: "Invalid order id" }, 400);
+      }
+
+      const body = c.req.valid("json");
+
+      const result = db.transaction(
+        (tx) => {
+          const existing = loadOrderDetail(tx, id);
+
+          if (existing === null) {
+            return {
+              ok: false as const,
+              status: 404 as const,
+              error: "Order not found",
+            };
+          }
+
+          if (existing.updatedAt !== body.updatedAt) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              code: "conflict" as const,
+              error: "This order was changed on another device",
+            };
+          }
+
           if (existing.status === "cancelled") {
             return {
               ok: false as const,
@@ -1128,7 +1859,39 @@ export const createOrderRoutes = (db: Db) =>
             };
           }
 
-          const now = nextUpdatedAt(existing.updatedAt);
+          const packedLines = existing.lines.filter(
+            (line) => line.packedAt !== null
+          );
+
+          if (packedLines.length > 0 && body.returnStock === undefined) {
+            return {
+              ok: false as const,
+              status: 400 as const,
+              code: "return_stock_required" as const,
+              error: "Specify whether to return packed items to stock",
+            };
+          }
+
+          const now = nextUpdatedAt(new Date(existing.updatedAt));
+
+          if (body.returnStock === true && packedLines.length > 0) {
+            for (const line of packedLines) {
+              writeLineStockMovements(tx, {
+                lineId: line.id,
+                quantity: line.quantity,
+                components: line.components,
+                direction: "in",
+                reason: "restock_cancel",
+                note: `Cancelled ${existing.orderNo}`,
+                createdAt: now,
+              });
+
+              tx.update(orderLines)
+                .set({ packedAt: null })
+                .where(eq(orderLines.id, line.id))
+                .run();
+            }
+          }
 
           tx.update(orders)
             .set({
@@ -1155,12 +1918,19 @@ export const createOrderRoutes = (db: Db) =>
       );
 
       if (!result.ok) {
+        if ("code" in result) {
+          return c.json(
+            { code: result.code, error: result.error },
+            result.status
+          );
+        }
+
         return c.json({ error: result.error }, result.status);
       }
 
       return c.json({ order: result.order });
     })
-    .post("/:id/restore", (c) => {
+    .post("/:id/restore", jsonValidator(orderActionSchema), (c) => {
       if (isCrossSiteBrowserRequest(c.req.raw.headers)) {
         return c.json({ error: "Cross-site requests are not allowed" }, 403);
       }
@@ -1170,6 +1940,8 @@ export const createOrderRoutes = (db: Db) =>
       if (id === null) {
         return c.json({ error: "Invalid order id" }, 400);
       }
+
+      const body = c.req.valid("json");
 
       const result = db.transaction(
         (tx) => {
@@ -1184,6 +1956,15 @@ export const createOrderRoutes = (db: Db) =>
               ok: false as const,
               status: 404 as const,
               error: "Order not found",
+            };
+          }
+
+          if (existing.updatedAt.getTime() !== body.updatedAt) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              code: "conflict" as const,
+              error: "This order was changed on another device",
             };
           }
 
@@ -1222,27 +2003,42 @@ export const createOrderRoutes = (db: Db) =>
       );
 
       if (!result.ok) {
+        if ("code" in result) {
+          return c.json(
+            { code: result.code, error: result.error },
+            result.status
+          );
+        }
+
         return c.json({ error: result.error }, result.status);
       }
 
       return c.json({ order: result.order });
     })
-    .delete("/:id", (c) => {
+    .delete("/:id", deleteOrderQueryValidator, (c) => {
       const id = parseId(c.req.param("id"));
 
       if (id === null) {
         return c.json({ error: "Invalid order id" }, 400);
       }
 
+      const query = c.req.valid("query");
+      const expectedUpdatedAt = parseId(query.updatedAt);
+
+      if (expectedUpdatedAt === null) {
+        return c.json({ error: "Invalid updatedAt parameter" }, 400);
+      }
+
+      const returnStock =
+        query.returnStock === undefined
+          ? undefined
+          : query.returnStock === "true";
+
       const result = db.transaction(
         (tx) => {
-          const existing = tx
-            .select({ id: orders.id })
-            .from(orders)
-            .where(eq(orders.id, id))
-            .get();
+          const existing = loadOrderDetail(tx, id);
 
-          if (existing === undefined) {
+          if (existing === null) {
             return {
               ok: false as const,
               status: 404 as const,
@@ -1250,7 +2046,44 @@ export const createOrderRoutes = (db: Db) =>
             };
           }
 
-          // Phase 4 will also reverse any pack stock movements before deleting.
+          if (existing.updatedAt !== expectedUpdatedAt) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              code: "conflict" as const,
+              error: "This order was changed on another device",
+            };
+          }
+
+          const packedLines = existing.lines.filter(
+            (line) => line.packedAt !== null
+          );
+
+          if (packedLines.length > 0 && returnStock === undefined) {
+            return {
+              ok: false as const,
+              status: 400 as const,
+              code: "return_stock_required" as const,
+              error: "Specify whether to return packed items to stock",
+            };
+          }
+
+          if (returnStock === true && packedLines.length > 0) {
+            const now = nextUpdatedAt(new Date(existing.updatedAt));
+
+            for (const line of packedLines) {
+              writeLineStockMovements(tx, {
+                lineId: null,
+                quantity: line.quantity,
+                components: line.components,
+                direction: "in",
+                reason: "restock_cancel",
+                note: `Deleted ${existing.orderNo} — ${line.nameSnapshot}`,
+                createdAt: now,
+              });
+            }
+          }
+
           tx.delete(orders).where(eq(orders.id, id)).run();
 
           return { ok: true as const, deletedId: id };
@@ -1259,6 +2092,13 @@ export const createOrderRoutes = (db: Db) =>
       );
 
       if (!result.ok) {
+        if ("code" in result) {
+          return c.json(
+            { code: result.code, error: result.error },
+            result.status
+          );
+        }
+
         return c.json({ error: result.error }, result.status);
       }
 
@@ -1289,10 +2129,7 @@ export const createOrderRoutes = (db: Db) =>
             };
           }
 
-          if (
-            body.orderUpdatedAt !== undefined &&
-            existing.updatedAt.getTime() !== body.orderUpdatedAt
-          ) {
+          if (existing.updatedAt.getTime() !== body.orderUpdatedAt) {
             return {
               ok: false as const,
               status: 409 as const,
@@ -1382,10 +2219,7 @@ export const createOrderRoutes = (db: Db) =>
               };
             }
 
-            if (
-              body.orderUpdatedAt !== undefined &&
-              existingOrder.updatedAt.getTime() !== body.orderUpdatedAt
-            ) {
+            if (existingOrder.updatedAt.getTime() !== body.orderUpdatedAt) {
               return {
                 ok: false as const,
                 status: 409 as const,
@@ -1470,17 +2304,10 @@ export const createOrderRoutes = (db: Db) =>
         return c.json({ error: "Invalid order or payment id" }, 400);
       }
 
-      const rawExpected = c.req.valid("query").orderUpdatedAt;
-      let expectedUpdatedAt: number | undefined;
+      const expectedUpdatedAt = parseId(c.req.valid("query").orderUpdatedAt);
 
-      if (rawExpected !== undefined) {
-        const parsedExpected = parseId(rawExpected);
-
-        if (parsedExpected === null) {
-          return c.json({ error: "Invalid orderUpdatedAt parameter" }, 400);
-        }
-
-        expectedUpdatedAt = parsedExpected;
+      if (expectedUpdatedAt === null) {
+        return c.json({ error: "Invalid orderUpdatedAt parameter" }, 400);
       }
 
       const result = db.transaction(
@@ -1499,10 +2326,7 @@ export const createOrderRoutes = (db: Db) =>
             };
           }
 
-          if (
-            expectedUpdatedAt !== undefined &&
-            existingOrder.updatedAt.getTime() !== expectedUpdatedAt
-          ) {
+          if (existingOrder.updatedAt.getTime() !== expectedUpdatedAt) {
             return {
               ok: false as const,
               status: 409 as const,

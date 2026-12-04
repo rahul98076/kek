@@ -15,8 +15,10 @@ import {
   ArrowUpDownIcon,
   ArrowUpIcon,
   BanIcon,
+  CheckCircle2Icon,
   EyeIcon,
   IndianRupeeIcon,
+  PackageCheckIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -41,8 +43,14 @@ import {
   menuQueryKeys,
   orderQueryKeys,
   readApiError,
+  readApiErrorDetails,
+  stockQueryKeys,
 } from "@/lib/api";
-import type { OrderListFilters, OrderSummary } from "@/lib/api";
+import type {
+  NegativeStockWarningItem,
+  OrderListFilters,
+  OrderSummary,
+} from "@/lib/api";
 import { formatDueSchedule, formatRupees } from "@/lib/format";
 import {
   DERIVED_ORDER_STATUS_LABELS,
@@ -56,6 +64,12 @@ import {
   FULFILMENT_TYPES,
   PAYMENT_STATUSES,
 } from "../../../shared/domain";
+import { canPerformOrderAction } from "../../../shared/stock-logic";
+import {
+  CancelOrderDialog,
+  CompleteOrderDialog,
+  NegativeStockBanner,
+} from "./order-action-dialogs";
 import { PaymentDialog } from "./payment-dialog";
 
 const features = tableFeatures({
@@ -147,66 +161,106 @@ const SortIndicator = ({
 
 interface OrderRowActionsProps {
   order: OrderSummary;
+  onPackAll: (order: OrderSummary) => void;
+  onRequestComplete: (order: OrderSummary) => void;
   onAddPayment: (order: OrderSummary) => void;
-  onToggleCancel: (order: OrderSummary) => void;
+  onRequestCancelOrRestore: (order: OrderSummary) => void;
   isBusy: boolean;
 }
 
 const OrderRowActions = ({
   order,
+  onPackAll,
+  onRequestComplete,
   onAddPayment,
-  onToggleCancel,
+  onRequestCancelOrRestore,
   isBusy,
-}: OrderRowActionsProps) => (
-  <div className="flex items-center gap-1">
-    <Button asChild size="icon" variant="ghost" title="Open order">
-      <Link to={`/orders/${order.id}`} aria-label={`Open ${order.orderNo}`}>
-        <EyeIcon className="size-4" />
-      </Link>
-    </Button>
-    <Button asChild size="icon" variant="ghost" title="Edit order">
-      <Link
-        to={`/orders/${order.id}/edit`}
-        aria-label={`Edit ${order.orderNo}`}
+}: OrderRowActionsProps) => {
+  const hasUnpacked = order.lines.some((line) => line.packedAt === null);
+  const canPack = canPerformOrderAction(order.derivedStatus, "pack_all");
+  const canComplete = canPerformOrderAction(order.derivedStatus, "complete");
+
+  return (
+    <div className="flex items-center gap-1">
+      <Button asChild size="icon" variant="ghost" title="Open order">
+        <Link to={`/orders/${order.id}`} aria-label={`Open ${order.orderNo}`}>
+          <EyeIcon className="size-4" />
+        </Link>
+      </Button>
+      <Button asChild size="icon" variant="ghost" title="Edit order">
+        <Link
+          to={`/orders/${order.id}/edit`}
+          aria-label={`Edit ${order.orderNo}`}
+        >
+          <PencilIcon className="size-4" />
+        </Link>
+      </Button>
+      {canPack && hasUnpacked ? (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          disabled={isBusy}
+          title="Pack all"
+          aria-label={`Pack all for ${order.orderNo}`}
+          onClick={() => {
+            onPackAll(order);
+          }}
+        >
+          <PackageCheckIcon className="size-4" />
+        </Button>
+      ) : null}
+      {canComplete ? (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          disabled={isBusy}
+          title="Mark completed"
+          aria-label={`Mark ${order.orderNo} completed`}
+          onClick={() => {
+            onRequestComplete(order);
+          }}
+        >
+          <CheckCircle2Icon className="size-4" />
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        title="Add payment"
+        aria-label={`Add payment to ${order.orderNo}`}
+        onClick={() => {
+          onAddPayment(order);
+        }}
       >
-        <PencilIcon className="size-4" />
-      </Link>
-    </Button>
-    <Button
-      type="button"
-      size="icon"
-      variant="ghost"
-      title="Add payment"
-      aria-label={`Add payment to ${order.orderNo}`}
-      onClick={() => {
-        onAddPayment(order);
-      }}
-    >
-      <IndianRupeeIcon className="size-4" />
-    </Button>
-    <Button
-      type="button"
-      size="icon"
-      variant="ghost"
-      disabled={isBusy}
-      title={order.status === "cancelled" ? "Restore order" : "Cancel order"}
-      aria-label={
-        order.status === "cancelled"
-          ? `Restore ${order.orderNo}`
-          : `Cancel ${order.orderNo}`
-      }
-      onClick={() => {
-        onToggleCancel(order);
-      }}
-    >
-      {order.status === "cancelled" ? (
-        <RotateCcwIcon className="size-4" />
-      ) : (
-        <BanIcon className="size-4" />
-      )}
-    </Button>
-  </div>
-);
+        <IndianRupeeIcon className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        disabled={isBusy}
+        title={order.status === "cancelled" ? "Restore order" : "Cancel order"}
+        aria-label={
+          order.status === "cancelled"
+            ? `Restore ${order.orderNo}`
+            : `Cancel ${order.orderNo}`
+        }
+        onClick={() => {
+          onRequestCancelOrRestore(order);
+        }}
+      >
+        {order.status === "cancelled" ? (
+          <RotateCcwIcon className="size-4" />
+        ) : (
+          <BanIcon className="size-4" />
+        )}
+      </Button>
+    </div>
+  );
+};
 
 const DUE_SLOT_RANK = new Map<string, string>([
   ["morning", "1"],
@@ -242,8 +296,10 @@ const SORT_COLUMN_LABELS = new Map<string, string>([
 ]);
 
 const buildOrderColumns = (
+  onPackAll: (order: OrderSummary) => void,
+  onRequestComplete: (order: OrderSummary) => void,
   onAddPayment: (order: OrderSummary) => void,
-  onToggleCancel: (order: OrderSummary) => void,
+  onRequestCancelOrRestore: (order: OrderSummary) => void,
   isBusy: boolean
 ) =>
   columnHelper.columns([
@@ -373,13 +429,270 @@ const buildOrderColumns = (
       cell: (info) => (
         <OrderRowActions
           order={info.row.original}
+          onPackAll={onPackAll}
+          onRequestComplete={onRequestComplete}
           onAddPayment={onAddPayment}
-          onToggleCancel={onToggleCancel}
+          onRequestCancelOrRestore={onRequestCancelOrRestore}
           isBusy={isBusy}
         />
       ),
     }),
   ]);
+
+const useOrdersPageMutations = ({
+  invalidateRelated,
+  onError,
+  onNegativeWarnings,
+  onCloseComplete,
+  onCloseCancel,
+}: {
+  invalidateRelated: () => Promise<void>;
+  onError: (message: string | null) => void;
+  onNegativeWarnings: (warnings: NegativeStockWarningItem[]) => void;
+  onCloseComplete: () => void;
+  onCloseCancel: () => void;
+}) => {
+  const packAllMutation = useMutation({
+    mutationFn: async (order: OrderSummary) => {
+      const res = await api.api.orders[":id"]["pack-all"].$post({
+        param: { id: String(order.id) },
+        json: { updatedAt: order.updatedAt },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not pack all lines"
+        );
+
+        throw new Error(
+          details.code === "conflict"
+            ? "This order was changed on another device. Reloading latest orders."
+            : details.message
+        );
+      }
+
+      return await res.json();
+    },
+    onSuccess: async (data) => {
+      onError(null);
+      onNegativeWarnings(data.negativeStock);
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      onError(err instanceof Error ? err.message : "Could not pack all lines");
+      void invalidateRelated();
+    },
+  });
+
+  const completeMutation = useMutation({
+    mutationFn: async ({
+      order,
+      packRemaining,
+    }: {
+      order: OrderSummary;
+      packRemaining: boolean;
+    }) => {
+      const res = await api.api.orders[":id"].complete.$post({
+        param: { id: String(order.id) },
+        json: { updatedAt: order.updatedAt, packRemaining },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not complete order"
+        );
+
+        throw new Error(
+          details.code === "conflict"
+            ? "This order was changed on another device. Reloading latest orders."
+            : details.message
+        );
+      }
+
+      return await res.json();
+    },
+    onSuccess: async (data) => {
+      onError(null);
+      onCloseComplete();
+      onNegativeWarnings(data.negativeStock);
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      onCloseComplete();
+      onError(err instanceof Error ? err.message : "Could not complete order");
+      void invalidateRelated();
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: async ({
+      order,
+      returnStock,
+    }: {
+      order: OrderSummary;
+      returnStock?: boolean;
+    }) => {
+      const res = await api.api.orders[":id"].cancel.$post({
+        param: { id: String(order.id) },
+        json: { updatedAt: order.updatedAt, returnStock },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not cancel order"
+        );
+
+        throw new Error(
+          details.code === "conflict"
+            ? "This order was changed on another device. Reloading latest orders."
+            : details.message
+        );
+      }
+
+      return await res.json();
+    },
+    onSuccess: async () => {
+      onError(null);
+      onCloseCancel();
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      onCloseCancel();
+      onError(err instanceof Error ? err.message : "Could not cancel order");
+      void invalidateRelated();
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: async (order: OrderSummary) => {
+      const res = await api.api.orders[":id"].restore.$post({
+        param: { id: String(order.id) },
+        json: { updatedAt: order.updatedAt },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not restore order"
+        );
+
+        throw new Error(
+          details.code === "conflict"
+            ? "This order was changed on another device. Reloading latest orders."
+            : details.message
+        );
+      }
+
+      return await res.json();
+    },
+    onSuccess: async () => {
+      onError(null);
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      onError(err instanceof Error ? err.message : "Could not restore order");
+      void invalidateRelated();
+    },
+  });
+
+  return {
+    packAllMutation,
+    completeMutation,
+    cancelMutation,
+    restoreMutation,
+  };
+};
+
+interface OrdersActionDialogsProps {
+  paymentTarget: OrderSummary | null;
+  completeTarget: OrderSummary | null;
+  cancelTarget: OrderSummary | null;
+  isCompletePending: boolean;
+  isCancelPending: boolean;
+  onClosePayment: () => void;
+  onCloseComplete: () => void;
+  onCloseCancel: () => void;
+  onPaymentConflict: () => void;
+  onConfirmComplete: (order: OrderSummary, packRemaining: boolean) => void;
+  onConfirmCancel: (
+    order: OrderSummary,
+    returnStock: boolean | undefined
+  ) => void;
+}
+
+const OrdersActionDialogs = ({
+  paymentTarget,
+  completeTarget,
+  cancelTarget,
+  isCompletePending,
+  isCancelPending,
+  onClosePayment,
+  onCloseComplete,
+  onCloseCancel,
+  onPaymentConflict,
+  onConfirmComplete,
+  onConfirmCancel,
+}: OrdersActionDialogsProps) => (
+  <>
+    {paymentTarget === null ? null : (
+      <PaymentDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) {
+            onClosePayment();
+          }
+        }}
+        orderId={paymentTarget.id}
+        orderNo={paymentTarget.orderNo}
+        defaultBalance={paymentTarget.money.balance}
+        payment={null}
+        orderUpdatedAt={paymentTarget.updatedAt}
+        onConflict={onPaymentConflict}
+      />
+    )}
+
+    {completeTarget === null ? null : (
+      <CompleteOrderDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) {
+            onCloseComplete();
+          }
+        }}
+        orderNo={completeTarget.orderNo}
+        unpackedLines={completeTarget.lines.filter(
+          (line) => line.packedAt === null
+        )}
+        isPending={isCompletePending}
+        onConfirm={(packRemaining) => {
+          onConfirmComplete(completeTarget, packRemaining);
+        }}
+      />
+    )}
+
+    {cancelTarget === null ? null : (
+      <CancelOrderDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) {
+            onCloseCancel();
+          }
+        }}
+        orderNo={cancelTarget.orderNo}
+        packedLines={cancelTarget.lines.filter(
+          (line) => line.packedAt !== null
+        )}
+        isPending={isCancelPending}
+        onConfirm={(returnStock) => {
+          onConfirmCancel(cancelTarget, returnStock);
+        }}
+      />
+    )}
+  </>
+);
 
 export const OrdersPage = () => {
   const queryClient = useQueryClient();
@@ -390,7 +703,25 @@ export const OrdersPage = () => {
   ]);
 
   const [paymentTarget, setPaymentTarget] = useState<OrderSummary | null>(null);
+
+  const [completeTarget, setCompleteTarget] = useState<OrderSummary | null>(
+    null
+  );
+
+  const [cancelTarget, setCancelTarget] = useState<OrderSummary | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [negativeWarnings, setNegativeWarnings] = useState<
+    NegativeStockWarningItem[]
+  >([]);
+
+  const invalidateRelated = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
+    ]);
+  };
 
   const seasonsQuery = useQuery({
     queryKey: menuQueryKeys.seasons,
@@ -423,59 +754,52 @@ export const OrdersPage = () => {
     },
   });
 
-  const statusMutation = useMutation({
-    mutationFn: async ({
-      orderId,
-      action,
-    }: {
-      orderId: number;
-      action: "cancel" | "restore";
-    }) => {
-      const res =
-        action === "cancel"
-          ? await api.api.orders[":id"].cancel.$post({
-              param: { id: String(orderId) },
-            })
-          : await api.api.orders[":id"].restore.$post({
-              param: { id: String(orderId) },
-            });
+  const { packAllMutation, completeMutation, cancelMutation, restoreMutation } =
+    useOrdersPageMutations({
+      invalidateRelated,
+      onError: setActionError,
+      onNegativeWarnings: setNegativeWarnings,
+      onCloseComplete: () => {
+        setCompleteTarget(null);
+      },
+      onCloseCancel: () => {
+        setCancelTarget(null);
+      },
+    });
 
-      if (!res.ok) {
-        throw new Error(await readApiError(res, "Could not update order"));
-      }
+  const { mutate: mutatePackAll, isPending: isPackPending } = packAllMutation;
 
-      return await res.json();
-    },
-    onSuccess: async () => {
-      setActionError(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
-        queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
-      ]);
-    },
-    onError: (err) => {
-      setActionError(
-        err instanceof Error ? err.message : "Could not update order"
-      );
-    },
-  });
+  const { mutate: mutateRestore, isPending: isRestorePending } =
+    restoreMutation;
 
-  const { mutate: mutateStatus, isPending: isStatusPending } = statusMutation;
+  const isActionPending =
+    isPackPending ||
+    completeMutation.isPending ||
+    cancelMutation.isPending ||
+    isRestorePending;
+
   const ordersList = ordersQuery.data ?? EMPTY_ORDERS;
 
   const columns = useMemo(
     () =>
       buildOrderColumns(
+        (order) => {
+          mutatePackAll(order);
+        },
+        setCompleteTarget,
         setPaymentTarget,
         (order) => {
-          mutateStatus({
-            orderId: order.id,
-            action: order.status === "cancelled" ? "restore" : "cancel",
-          });
+          if (order.status === "cancelled") {
+            mutateRestore(order);
+
+            return;
+          }
+
+          setCancelTarget(order);
         },
-        isStatusPending
+        isActionPending
       ),
-    [isStatusPending, mutateStatus]
+    [isActionPending, mutatePackAll, mutateRestore]
   );
 
   const table = useTable(
@@ -713,6 +1037,12 @@ export const OrdersPage = () => {
       </Card>
 
       <ErrorBanner message={actionError} />
+      <NegativeStockBanner
+        warnings={negativeWarnings}
+        onDismiss={() => {
+          setNegativeWarnings([]);
+        }}
+      />
       {ordersQuery.isError ? (
         <ErrorBanner
           message={
@@ -940,17 +1270,21 @@ export const OrdersPage = () => {
                       </span>
                       <OrderRowActions
                         order={order}
-                        onAddPayment={setPaymentTarget}
-                        onToggleCancel={(target) => {
-                          mutateStatus({
-                            orderId: target.id,
-                            action:
-                              target.status === "cancelled"
-                                ? "restore"
-                                : "cancel",
-                          });
+                        onPackAll={(target) => {
+                          mutatePackAll(target);
                         }}
-                        isBusy={isStatusPending}
+                        onRequestComplete={setCompleteTarget}
+                        onAddPayment={setPaymentTarget}
+                        onRequestCancelOrRestore={(target) => {
+                          if (target.status === "cancelled") {
+                            mutateRestore(target);
+
+                            return;
+                          }
+
+                          setCancelTarget(target);
+                        }}
+                        isBusy={isActionPending}
                       />
                     </div>
                   </CardContent>
@@ -961,29 +1295,36 @@ export const OrdersPage = () => {
         </>
       ) : null}
 
-      {paymentTarget === null ? null : (
-        <PaymentDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) {
-              setPaymentTarget(null);
-            }
-          }}
-          orderId={paymentTarget.id}
-          orderNo={paymentTarget.orderNo}
-          defaultBalance={paymentTarget.money.balance}
-          payment={null}
-          orderUpdatedAt={paymentTarget.updatedAt}
-          onConflict={() => {
-            setActionError(
-              "This order was changed on another device. Reloading latest orders."
-            );
-            void queryClient.invalidateQueries({
-              queryKey: orderQueryKeys.all,
-            });
-          }}
-        />
-      )}
+      <OrdersActionDialogs
+        paymentTarget={paymentTarget}
+        completeTarget={completeTarget}
+        cancelTarget={cancelTarget}
+        isCompletePending={completeMutation.isPending}
+        isCancelPending={cancelMutation.isPending}
+        onClosePayment={() => {
+          setPaymentTarget(null);
+        }}
+        onCloseComplete={() => {
+          setCompleteTarget(null);
+        }}
+        onCloseCancel={() => {
+          setCancelTarget(null);
+        }}
+        onPaymentConflict={() => {
+          setActionError(
+            "This order was changed on another device. Reloading latest orders."
+          );
+          void queryClient.invalidateQueries({
+            queryKey: orderQueryKeys.all,
+          });
+        }}
+        onConfirmComplete={(order, packRemaining) => {
+          completeMutation.mutate({ order, packRemaining });
+        }}
+        onConfirmCancel={(order, returnStock) => {
+          cancelMutation.mutate({ order, returnStock });
+        }}
+      />
     </div>
   );
 };

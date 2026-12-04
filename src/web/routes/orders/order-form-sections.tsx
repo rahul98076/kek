@@ -292,10 +292,9 @@ export const OrderPaymentsSection = ({
           id: String(existingOrder.id),
           paymentId: String(paymentId),
         },
-        query:
-          loadedUpdatedAt === null
-            ? {}
-            : { orderUpdatedAt: String(loadedUpdatedAt) },
+        query: {
+          orderUpdatedAt: String(loadedUpdatedAt ?? existingOrder.updatedAt),
+        },
       });
 
       if (!res.ok) {
@@ -477,7 +476,7 @@ export const OrderPaymentsSection = ({
           orderNo={existingOrder.orderNo}
           defaultBalance={liveBalance}
           payment={editingPayment}
-          orderUpdatedAt={loadedUpdatedAt ?? undefined}
+          orderUpdatedAt={loadedUpdatedAt ?? existingOrder.updatedAt}
           onSaved={onOrderPaymentsUpdated}
           onConflict={onConflict}
         />

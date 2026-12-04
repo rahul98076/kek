@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
   BanIcon,
+  CheckCheckIcon,
+  CheckCircle2Icon,
+  PackageCheckIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -18,27 +21,28 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   api,
   customerQueryKeys,
   orderQueryKeys,
   readApiError,
+  readApiErrorDetails,
+  stockQueryKeys,
 } from "@/lib/api";
-import type { OrderDetail, OrderPayment } from "@/lib/api";
+import type {
+  NegativeStockWarningItem,
+  OrderDetail,
+  OrderLine,
+  OrderPayment,
+} from "@/lib/api";
 import {
   formatCompactDate,
   formatComponent,
   formatDueSchedule,
   formatRupees,
   formatShortDate,
+  formatTimestamp,
 } from "@/lib/format";
 import {
   DELIVERY_FEE_MODE_LABELS,
@@ -48,6 +52,13 @@ import {
 } from "@/lib/labels";
 import { ErrorBanner } from "@/routes/menu/form-controls";
 
+import { canPerformOrderAction } from "../../../shared/stock-logic";
+import {
+  CancelOrderDialog,
+  CompleteOrderDialog,
+  DeleteOrderDialog,
+  NegativeStockBanner,
+} from "./order-action-dialogs";
 import { PaymentDialog } from "./payment-dialog";
 
 const hasText = (value: string | null): value is string =>
@@ -182,6 +193,260 @@ const OrderMoneyCard = ({ order }: { order: OrderDetail }) => (
   </Card>
 );
 
+interface OrderItemsCardProps {
+  order: OrderDetail;
+  canTogglePack: boolean;
+  isPackingBusy: boolean;
+  onToggleLinePack: (line: OrderLine) => void;
+  onPackAll: () => void;
+}
+
+const OrderItemsCard = ({
+  order,
+  canTogglePack,
+  isPackingBusy,
+  onToggleLinePack,
+  onPackAll,
+}: OrderItemsCardProps) => {
+  const packedCount = order.lines.filter(
+    (line) => line.packedAt !== null
+  ).length;
+
+  const hasUnpacked = packedCount < order.lines.length;
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+        <div className="flex items-center gap-2">
+          <CardTitle className="text-base">Items</CardTitle>
+          <span className="text-muted-foreground text-xs">
+            {packedCount} / {order.lines.length} packed
+          </span>
+        </div>
+        {canTogglePack && hasUnpacked ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isPackingBusy}
+            onClick={onPackAll}
+          >
+            <PackageCheckIcon className="size-4" />
+            Pack all
+          </Button>
+        ) : null}
+      </CardHeader>
+      <CardContent className="divide-border divide-y">
+        {order.lines.map((line) => {
+          const isPacked = line.packedAt !== null;
+
+          return (
+            <div
+              key={line.id}
+              className="space-y-1.5 py-3 first:pt-0 last:pb-0"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  {canTogglePack ? (
+                    <label
+                      htmlFor={`pack-line-${line.id}`}
+                      className="mt-0.5 flex cursor-pointer items-center"
+                    >
+                      <Checkbox
+                        id={`pack-line-${line.id}`}
+                        checked={isPacked}
+                        disabled={isPackingBusy}
+                        aria-label={
+                          isPacked
+                            ? `Unpack ${line.nameSnapshot}`
+                            : `Pack ${line.nameSnapshot}`
+                        }
+                        onCheckedChange={() => {
+                          onToggleLinePack(line);
+                        }}
+                      />
+                    </label>
+                  ) : null}
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 font-medium">
+                      <span>
+                        {line.quantity} × {line.nameSnapshot}
+                      </span>
+                      {isPacked ? (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-200 bg-amber-50 text-amber-800"
+                        >
+                          Packed
+                        </Badge>
+                      ) : null}
+                      {line.isEggless ? <EgglessBadge /> : null}
+                      {line.isCustomBox ? (
+                        <Badge variant="secondary">Custom box</Badge>
+                      ) : null}
+                      {line.variantId === null && !line.isCustomBox ? (
+                        <Badge variant="outline">Custom item</Badge>
+                      ) : null}
+                    </div>
+                    <div className="text-muted-foreground text-xs">
+                      {formatRupees(line.unitPrice)} each
+                      {line.packedAt === null
+                        ? ""
+                        : ` · Packed ${formatTimestamp(line.packedAt)}`}
+                    </div>
+                  </div>
+                </div>
+                <div className="font-semibold">
+                  {formatRupees(line.quantity * line.unitPrice)}
+                </div>
+              </div>
+
+              {line.components.length > 0 ? (
+                <div className="text-muted-foreground flex flex-wrap gap-1.5 text-xs">
+                  {line.components.map((component) => (
+                    <span
+                      key={component.stockItemId}
+                      className="bg-muted rounded px-2 py-0.5"
+                    >
+                      {formatComponent(
+                        component.quantityPerUnit,
+                        component.stockItemUnit,
+                        component.stockItemName
+                      )}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              {hasText(line.notes) ? (
+                <p className="text-muted-foreground text-xs">
+                  Note: {line.notes}
+                </p>
+              ) : null}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+};
+
+class ApiConflictError extends Error {
+  readonly code: string | null;
+
+  constructor(message: string, code: string | null) {
+    super(message);
+    this.name = "ApiConflictError";
+    this.code = code;
+  }
+}
+
+interface OrderHeaderActionsProps {
+  order: OrderDetail;
+  hasUnpacked: boolean;
+  isBusy: boolean;
+  onPackAll: () => void;
+  onOpenComplete: () => void;
+  onReopen: () => void;
+  onRestore: () => void;
+  onOpenCancel: () => void;
+  onOpenDelete: () => void;
+}
+
+const OrderHeaderActions = ({
+  order,
+  hasUnpacked,
+  isBusy,
+  onPackAll,
+  onOpenComplete,
+  onReopen,
+  onRestore,
+  onOpenCancel,
+  onOpenDelete,
+}: OrderHeaderActionsProps) => {
+  const canPack = canPerformOrderAction(order.derivedStatus, "pack_line");
+  const canComplete = canPerformOrderAction(order.derivedStatus, "complete");
+  const canReopen = canPerformOrderAction(order.derivedStatus, "reopen");
+  const canCancel = canPerformOrderAction(order.derivedStatus, "cancel");
+  const canRestore = canPerformOrderAction(order.derivedStatus, "restore");
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {canPack && hasUnpacked ? (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isBusy}
+          onClick={onPackAll}
+        >
+          <PackageCheckIcon className="size-4" />
+          Pack all
+        </Button>
+      ) : null}
+
+      {canComplete ? (
+        <Button type="button" disabled={isBusy} onClick={onOpenComplete}>
+          <CheckCircle2Icon className="size-4" />
+          Mark completed
+        </Button>
+      ) : null}
+
+      {canReopen ? (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isBusy}
+          onClick={onReopen}
+        >
+          <CheckCheckIcon className="size-4" />
+          Reopen
+        </Button>
+      ) : null}
+
+      <Button asChild variant="outline">
+        <Link to={`/orders/${order.id}/edit`}>
+          <PencilIcon className="size-4" />
+          Edit
+        </Link>
+      </Button>
+
+      {canRestore ? (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isBusy}
+          onClick={onRestore}
+        >
+          <RotateCcwIcon className="size-4" />
+          Restore
+        </Button>
+      ) : null}
+
+      {canCancel ? (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isBusy}
+          onClick={onOpenCancel}
+        >
+          <BanIcon className="size-4" />
+          Cancel order
+        </Button>
+      ) : null}
+
+      <Button
+        type="button"
+        variant="destructive"
+        disabled={isBusy}
+        onClick={onOpenDelete}
+      >
+        <Trash2Icon className="size-4" />
+        Delete
+      </Button>
+    </div>
+  );
+};
+
 export const OrderDetailPage = () => {
   const params = useParams();
   const navigate = useNavigate();
@@ -194,8 +459,14 @@ export const OrderDetailPage = () => {
     null
   );
 
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [negativeWarnings, setNegativeWarnings] = useState<
+    NegativeStockWarningItem[]
+  >([]);
 
   const orderQuery = useQuery({
     queryKey: orderQueryKeys.detail(orderId),
@@ -219,22 +490,162 @@ export const OrderDetailPage = () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
       queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
     ]);
   };
 
-  const statusMutation = useMutation({
-    mutationFn: async (action: "cancel" | "restore") => {
-      const res =
-        action === "cancel"
-          ? await api.api.orders[":id"].cancel.$post({
-              param: { id: String(orderId) },
-            })
-          : await api.api.orders[":id"].restore.$post({
-              param: { id: String(orderId) },
-            });
+  const handleMutationError = (err: Error, fallback: string) => {
+    if (err instanceof ApiConflictError && err.code === "conflict") {
+      setActionError(
+        "This order was changed on another device. Reloading latest version."
+      );
+      void invalidateRelated();
+
+      return;
+    }
+
+    setActionError(err.message || fallback);
+  };
+
+  const toggleLinePackMutation = useMutation({
+    mutationFn: async ({
+      lineId,
+      pack,
+      updatedAt,
+    }: {
+      lineId: number;
+      pack: boolean;
+      updatedAt: number;
+    }): Promise<NegativeStockWarningItem[]> => {
+      if (pack) {
+        const res = await api.api.orders[":id"].lines[":lineId"].pack.$post({
+          param: { id: String(orderId), lineId: String(lineId) },
+          json: { updatedAt },
+        });
+
+        if (!res.ok) {
+          const details = await readApiErrorDetails(res, "Could not pack line");
+
+          throw new ApiConflictError(details.message, details.code);
+        }
+
+        const data = await res.json();
+
+        return data.negativeStock;
+      }
+
+      const res = await api.api.orders[":id"].lines[":lineId"].unpack.$post({
+        param: { id: String(orderId), lineId: String(lineId) },
+        json: { updatedAt },
+      });
 
       if (!res.ok) {
-        throw new Error(await readApiError(res, "Could not update order"));
+        const details = await readApiErrorDetails(res, "Could not unpack line");
+
+        throw new ApiConflictError(details.message, details.code);
+      }
+
+      const data = await res.json();
+
+      return data.negativeStock;
+    },
+    onSuccess: async (warnings) => {
+      setActionError(null);
+      setNegativeWarnings(warnings);
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      handleMutationError(
+        err instanceof Error ? err : new Error("Could not update packing"),
+        "Could not update packing"
+      );
+    },
+  });
+
+  const packAllMutation = useMutation({
+    mutationFn: async (updatedAt: number) => {
+      const res = await api.api.orders[":id"]["pack-all"].$post({
+        param: { id: String(orderId) },
+        json: { updatedAt },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not pack all lines"
+        );
+
+        throw new ApiConflictError(details.message, details.code);
+      }
+
+      return await res.json();
+    },
+    onSuccess: async (data) => {
+      setActionError(null);
+      setNegativeWarnings(data.negativeStock);
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      handleMutationError(
+        err instanceof Error ? err : new Error("Could not pack all lines"),
+        "Could not pack all lines"
+      );
+    },
+  });
+
+  const completeMutation = useMutation({
+    mutationFn: async ({
+      updatedAt,
+      packRemaining,
+    }: {
+      updatedAt: number;
+      packRemaining: boolean;
+    }) => {
+      const res = await api.api.orders[":id"].complete.$post({
+        param: { id: String(orderId) },
+        json: { updatedAt, packRemaining },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not complete order"
+        );
+
+        throw new ApiConflictError(details.message, details.code);
+      }
+
+      return await res.json();
+    },
+    onSuccess: async (data) => {
+      setActionError(null);
+      setCompleteDialogOpen(false);
+      setNegativeWarnings(data.negativeStock);
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      setCompleteDialogOpen(false);
+      handleMutationError(
+        err instanceof Error ? err : new Error("Could not complete order"),
+        "Could not complete order"
+      );
+    },
+  });
+
+  const reopenMutation = useMutation({
+    mutationFn: async (updatedAt: number) => {
+      const res = await api.api.orders[":id"].reopen.$post({
+        param: { id: String(orderId) },
+        json: { updatedAt },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not reopen order"
+        );
+
+        throw new ApiConflictError(details.message, details.code);
       }
 
       return await res.json();
@@ -244,20 +655,108 @@ export const OrderDetailPage = () => {
       await invalidateRelated();
     },
     onError: (err) => {
-      setActionError(
-        err instanceof Error ? err.message : "Could not update order"
+      handleMutationError(
+        err instanceof Error ? err : new Error("Could not reopen order"),
+        "Could not reopen order"
+      );
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: async ({
+      updatedAt,
+      returnStock,
+    }: {
+      updatedAt: number;
+      returnStock?: boolean;
+    }) => {
+      const res = await api.api.orders[":id"].cancel.$post({
+        param: { id: String(orderId) },
+        json: { updatedAt, returnStock },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not cancel order"
+        );
+
+        throw new ApiConflictError(details.message, details.code);
+      }
+
+      return await res.json();
+    },
+    onSuccess: async () => {
+      setActionError(null);
+      setCancelDialogOpen(false);
+      setNegativeWarnings([]);
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      setCancelDialogOpen(false);
+      handleMutationError(
+        err instanceof Error ? err : new Error("Could not cancel order"),
+        "Could not cancel order"
+      );
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: async (updatedAt: number) => {
+      const res = await api.api.orders[":id"].restore.$post({
+        param: { id: String(orderId) },
+        json: { updatedAt },
+      });
+
+      if (!res.ok) {
+        const details = await readApiErrorDetails(
+          res,
+          "Could not restore order"
+        );
+
+        throw new ApiConflictError(details.message, details.code);
+      }
+
+      return await res.json();
+    },
+    onSuccess: async () => {
+      setActionError(null);
+      await invalidateRelated();
+    },
+    onError: (err) => {
+      handleMutationError(
+        err instanceof Error ? err : new Error("Could not restore order"),
+        "Could not restore order"
       );
     },
   });
 
   const deleteOrderMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async ({
+      updatedAt,
+      returnStock,
+    }: {
+      updatedAt: number;
+      returnStock?: boolean;
+    }) => {
       const res = await api.api.orders[":id"].$delete({
         param: { id: String(orderId) },
+        query:
+          returnStock === undefined
+            ? { updatedAt: String(updatedAt) }
+            : {
+                updatedAt: String(updatedAt),
+                returnStock: returnStock ? "true" : "false",
+              },
       });
 
       if (!res.ok) {
-        throw new Error(await readApiError(res, "Could not delete order"));
+        const details = await readApiErrorDetails(
+          res,
+          "Could not delete order"
+        );
+
+        throw new ApiConflictError(details.message, details.code);
       }
 
       return await res.json();
@@ -267,10 +766,11 @@ export const OrderDetailPage = () => {
       void navigate("/orders", { replace: true });
     },
     onError: (err) => {
-      setActionError(
-        err instanceof Error ? err.message : "Could not delete order"
-      );
       setDeleteDialogOpen(false);
+      handleMutationError(
+        err instanceof Error ? err : new Error("Could not delete order"),
+        "Could not delete order"
+      );
     },
   });
 
@@ -288,7 +788,12 @@ export const OrderDetailPage = () => {
       });
 
       if (!res.ok) {
-        throw new Error(await readApiError(res, "Could not delete payment"));
+        const details = await readApiErrorDetails(
+          res,
+          "Could not delete payment"
+        );
+
+        throw new ApiConflictError(details.message, details.code);
       }
 
       return await res.json();
@@ -298,8 +803,9 @@ export const OrderDetailPage = () => {
       await invalidateRelated();
     },
     onError: (err) => {
-      setActionError(
-        err instanceof Error ? err.message : "Could not delete payment"
+      handleMutationError(
+        err instanceof Error ? err : new Error("Could not delete payment"),
+        "Could not delete payment"
       );
     },
   });
@@ -333,6 +839,18 @@ export const OrderDetailPage = () => {
   }
 
   const order = orderQuery.data;
+  const packedLines = order.lines.filter((line) => line.packedAt !== null);
+  const unpackedLines = order.lines.filter((line) => line.packedAt === null);
+  const canPack = canPerformOrderAction(order.derivedStatus, "pack_line");
+
+  const isAnyActionPending =
+    toggleLinePackMutation.isPending ||
+    packAllMutation.isPending ||
+    completeMutation.isPending ||
+    reopenMutation.isPending ||
+    cancelMutation.isPending ||
+    restoreMutation.isPending ||
+    deleteOrderMutation.isPending;
 
   return (
     <div className="space-y-6">
@@ -361,117 +879,60 @@ export const OrderDetailPage = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link to={`/orders/${order.id}/edit`}>
-              <PencilIcon className="size-4" />
-              Edit
-            </Link>
-          </Button>
-          {order.status === "cancelled" ? (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={statusMutation.isPending}
-              onClick={() => {
-                statusMutation.mutate("restore");
-              }}
-            >
-              <RotateCcwIcon className="size-4" />
-              Restore
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={statusMutation.isPending}
-              onClick={() => {
-                statusMutation.mutate("cancel");
-              }}
-            >
-              <BanIcon className="size-4" />
-              Cancel order
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={() => {
-              setDeleteDialogOpen(true);
-            }}
-          >
-            <Trash2Icon className="size-4" />
-            Delete
-          </Button>
-        </div>
+        <OrderHeaderActions
+          order={order}
+          hasUnpacked={unpackedLines.length > 0}
+          isBusy={isAnyActionPending}
+          onPackAll={() => {
+            packAllMutation.mutate(order.updatedAt);
+          }}
+          onOpenComplete={() => {
+            setCompleteDialogOpen(true);
+          }}
+          onReopen={() => {
+            reopenMutation.mutate(order.updatedAt);
+          }}
+          onRestore={() => {
+            restoreMutation.mutate(order.updatedAt);
+          }}
+          onOpenCancel={() => {
+            setCancelDialogOpen(true);
+          }}
+          onOpenDelete={() => {
+            setDeleteDialogOpen(true);
+          }}
+        />
       </div>
 
       <ErrorBanner message={actionError} />
+
+      <NegativeStockBanner
+        warnings={negativeWarnings}
+        onDismiss={() => {
+          setNegativeWarnings([]);
+        }}
+      />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <OrderScheduleCard order={order} />
         <OrderMoneyCard order={order} />
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Items</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-border divide-y">
-          {order.lines.map((line) => (
-            <div
-              key={line.id}
-              className="space-y-1.5 py-3 first:pt-0 last:pb-0"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 font-medium">
-                    <span>
-                      {line.quantity} × {line.nameSnapshot}
-                    </span>
-                    {line.isEggless ? <EgglessBadge /> : null}
-                    {line.isCustomBox ? (
-                      <Badge variant="secondary">Custom box</Badge>
-                    ) : null}
-                    {line.variantId === null && !line.isCustomBox ? (
-                      <Badge variant="outline">Custom item</Badge>
-                    ) : null}
-                  </div>
-                  <div className="text-muted-foreground text-xs">
-                    {formatRupees(line.unitPrice)} each
-                  </div>
-                </div>
-                <div className="font-semibold">
-                  {formatRupees(line.quantity * line.unitPrice)}
-                </div>
-              </div>
-
-              {line.components.length > 0 ? (
-                <div className="text-muted-foreground flex flex-wrap gap-1.5 text-xs">
-                  {line.components.map((component) => (
-                    <span
-                      key={component.stockItemId}
-                      className="bg-muted rounded px-2 py-0.5"
-                    >
-                      {formatComponent(
-                        component.quantityPerUnit,
-                        component.stockItemUnit,
-                        component.stockItemName
-                      )}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-
-              {hasText(line.notes) ? (
-                <p className="text-muted-foreground text-xs">
-                  Note: {line.notes}
-                </p>
-              ) : null}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+      <OrderItemsCard
+        order={order}
+        canTogglePack={canPack}
+        isPackingBusy={isAnyActionPending}
+        onToggleLinePack={(line) => {
+          toggleLinePackMutation.mutate({
+            lineId: line.id,
+            pack: line.packedAt === null,
+            updatedAt: order.updatedAt,
+          });
+        }}
+        onPackAll={() => {
+          packAllMutation.mutate(order.updatedAt);
+        }}
+      />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -569,39 +1030,53 @@ export const OrderDetailPage = () => {
         />
       ) : null}
 
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete order {order.orderNo}?</DialogTitle>
-            <DialogDescription>
-              This permanently removes the order and its payments. The order
-              number will not be reused. Use Cancel instead if you want to keep
-              history.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setDeleteDialogOpen(false);
-              }}
-            >
-              Keep order
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={deleteOrderMutation.isPending}
-              onClick={() => {
-                deleteOrderMutation.mutate();
-              }}
-            >
-              {deleteOrderMutation.isPending ? "Deleting..." : "Delete order"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {completeDialogOpen ? (
+        <CompleteOrderDialog
+          open
+          onOpenChange={setCompleteDialogOpen}
+          orderNo={order.orderNo}
+          unpackedLines={unpackedLines}
+          isPending={completeMutation.isPending}
+          onConfirm={(packRemaining) => {
+            completeMutation.mutate({
+              updatedAt: order.updatedAt,
+              packRemaining,
+            });
+          }}
+        />
+      ) : null}
+
+      {cancelDialogOpen ? (
+        <CancelOrderDialog
+          open
+          onOpenChange={setCancelDialogOpen}
+          orderNo={order.orderNo}
+          packedLines={packedLines}
+          isPending={cancelMutation.isPending}
+          onConfirm={(returnStock) => {
+            cancelMutation.mutate({
+              updatedAt: order.updatedAt,
+              returnStock,
+            });
+          }}
+        />
+      ) : null}
+
+      {deleteDialogOpen ? (
+        <DeleteOrderDialog
+          open
+          onOpenChange={setDeleteDialogOpen}
+          orderNo={order.orderNo}
+          packedLines={packedLines}
+          isPending={deleteOrderMutation.isPending}
+          onConfirm={(returnStock) => {
+            deleteOrderMutation.mutate({
+              updatedAt: order.updatedAt,
+              returnStock,
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 };
