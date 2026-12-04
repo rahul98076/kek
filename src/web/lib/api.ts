@@ -86,6 +86,8 @@ type DuplicateCheckResponse = InferResponseType<
   200
 >;
 
+type PrepResponse = InferResponseType<typeof api.api.prep.$get, 200>;
+
 export type StockItem = StockItemsResponse["stockItems"][number];
 
 export type StockOnHandItem = StockOnHandResponse["items"][number];
@@ -115,6 +117,12 @@ export type OrderLine = OrderDetail["lines"][number];
 export type OrderPayment = OrderDetail["payments"][number];
 
 export type DuplicateCheckMatch = DuplicateCheckResponse["matches"][number];
+
+export type PrepSummaryResponse = PrepResponse;
+
+export type PrepRowData = PrepResponse["rows"][number];
+
+export type PrepContributorData = PrepRowData["overdueContributors"][number];
 
 export const menuQueryKeys = {
   stockItems: ["stock-items"] as const,
@@ -159,4 +167,10 @@ export const orderQueryKeys = {
   all: ["orders"] as const,
   list: (filters: OrderListFilters) => ["orders", "list", filters] as const,
   detail: (id: number) => ["orders", "detail", id] as const,
+};
+
+export const prepQueryKeys = {
+  all: ["prep"] as const,
+  table: (from: string | null, to: string | null) =>
+    ["prep", "table", from ?? "default", to ?? "default"] as const,
 };

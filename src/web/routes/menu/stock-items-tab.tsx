@@ -5,7 +5,13 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { api, menuQueryKeys, readApiError, stockQueryKeys } from "@/lib/api";
+import {
+  api,
+  menuQueryKeys,
+  prepQueryKeys,
+  readApiError,
+  stockQueryKeys,
+} from "@/lib/api";
 import type { StockItem } from "@/lib/api";
 import { formatQuantity, formatRupees } from "@/lib/format";
 import { STOCK_GROUP_LABELS } from "@/lib/labels";
@@ -59,6 +65,7 @@ export const StockItemsTab = ({ stockItems }: StockItemsTabProps) => {
         queryClient.invalidateQueries({ queryKey: menuQueryKeys.stockItems }),
         queryClient.invalidateQueries({ queryKey: menuQueryKeys.products }),
         queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
       ]);
     },
     onError: (err) => {

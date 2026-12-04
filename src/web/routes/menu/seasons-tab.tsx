@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { api, menuQueryKeys, readApiError } from "@/lib/api";
+import { api, menuQueryKeys, prepQueryKeys, readApiError } from "@/lib/api";
 import type { ProductWithVariants, SeasonWithVariants } from "@/lib/api";
 import { formatDateRange } from "@/lib/format";
 
@@ -51,7 +51,10 @@ export const SeasonsTab = ({
     },
     onSuccess: async () => {
       setActionError(null);
-      await queryClient.invalidateQueries({ queryKey: menuQueryKeys.seasons });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: menuQueryKeys.seasons }),
+        queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
+      ]);
     },
     onError: (err) => {
       setActionError(

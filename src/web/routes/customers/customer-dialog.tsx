@@ -18,6 +18,7 @@ import {
   api,
   customerQueryKeys,
   orderQueryKeys,
+  prepQueryKeys,
   readApiError,
 } from "@/lib/api";
 import { ErrorBanner } from "@/routes/menu/form-controls";
@@ -118,6 +119,7 @@ export const CustomerDialog = ({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
         queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
       ]);
       onOpenChange(false);
       onSaved?.(savedId);

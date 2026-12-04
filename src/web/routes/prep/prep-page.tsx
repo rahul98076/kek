@@ -1,0 +1,960 @@
+import { useQuery } from "@tanstack/react-query";
+import {
+  AlertTriangleIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  RotateCcwIcon,
+} from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+
+import { EgglessBadge } from "@/components/status-badges";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { api, prepQueryKeys, readApiError } from "@/lib/api";
+import type {
+  PrepContributorData,
+  PrepRowData,
+  PrepSummaryResponse,
+} from "@/lib/api";
+import { formatCompactDate, formatQuantity } from "@/lib/format";
+import { STOCK_GROUP_LABELS } from "@/lib/labels";
+import { ErrorBanner } from "@/routes/menu/form-controls";
+
+import { STOCK_GROUPS } from "../../../shared/domain";
+import type { StockGroup } from "../../../shared/domain";
+import { addDaysIso, todayInKolkata } from "../../../shared/order-logic";
+import { PrepDrilldownDialog } from "./prep-drilldown-dialog";
+import type { PrepDrilldownTarget } from "./prep-drilldown-dialog";
+
+interface CustomRange {
+  from: string;
+  to: string;
+}
+
+type DrilldownScope =
+  | { kind: "overdue" }
+  | { kind: "needed" }
+  | { kind: "date"; date: string };
+
+interface PrepDrilldownSelection {
+  stockItemId: number;
+  scope: DrilldownScope;
+}
+
+interface GroupedRows {
+  group: StockGroup;
+  rows: PrepRowData[];
+}
+
+const collectAllContributors = (
+  row: PrepRowData,
+  dates: readonly string[]
+): PrepContributorData[] => {
+  const combined: PrepContributorData[] = [...row.overdueContributors];
+
+  for (const date of dates) {
+    const entries = row.contributorsByDate[date];
+
+    if (entries !== undefined) {
+      combined.push(...entries);
+    }
+  }
+
+  return combined;
+};
+
+const resolveDrilldownTarget = (
+  data: PrepSummaryResponse | undefined,
+  selection: PrepDrilldownSelection | null
+): PrepDrilldownTarget | null => {
+  if (data === undefined || selection === null) {
+    return null;
+  }
+
+  const row = data.rows.find(
+    (item) => item.stockItemId === selection.stockItemId
+  );
+
+  if (row === undefined) {
+    return null;
+  }
+
+  if (selection.scope.kind === "overdue") {
+    if (row.overdue <= 0) {
+      return null;
+    }
+
+    return {
+      row,
+      title: "Overdue",
+      total: row.overdue,
+      contributors: row.overdueContributors,
+    };
+  }
+
+  if (selection.scope.kind === "needed") {
+    if (row.needed <= 0) {
+      return null;
+    }
+
+    return {
+      row,
+      title: "Total needed",
+      total: row.needed,
+      contributors: collectAllContributors(row, data.dates),
+    };
+  }
+
+  const { date } = selection.scope;
+  const amount = row.byDate[date] ?? 0;
+
+  if (amount <= 0) {
+    return null;
+  }
+
+  return {
+    row,
+    title: formatCompactDate(date),
+    total: amount,
+    contributors: row.contributorsByDate[date] ?? [],
+  };
+};
+
+const computeWholeSeasonRange = (
+  data: PrepSummaryResponse
+): CustomRange | null => {
+  if (data.activeSeason === null) {
+    return null;
+  }
+
+  const from = data.activeSeason.startsOn ?? data.defaultRange.from;
+  const seasonEnd = data.activeSeason.endsOn;
+
+  const to =
+    seasonEnd !== null && seasonEnd > data.defaultRange.to
+      ? seasonEnd
+      : data.defaultRange.to;
+
+  return { from, to: to < from ? from : to };
+};
+
+interface DesktopPrepTableProps {
+  groups: readonly GroupedRows[];
+  dates: readonly string[];
+  hasOverdue: boolean;
+  onOpenDrilldown: (selection: PrepDrilldownSelection) => void;
+}
+
+const DesktopPrepTable = ({
+  groups,
+  dates,
+  hasOverdue,
+  onOpenDrilldown,
+}: DesktopPrepTableProps) => {
+  const totalColumnCount = 4 + (hasOverdue ? 1 : 0) + dates.length;
+
+  return (
+    <div className="border-border hidden overflow-x-auto rounded-lg border md:block">
+      <table className="w-full border-collapse text-left text-sm">
+        <thead className="bg-muted/50 border-border border-b text-xs">
+          <tr>
+            <th className="px-3 py-2.5 font-medium whitespace-nowrap">Item</th>
+            {hasOverdue ? (
+              <th className="bg-amber-50/70 px-3 py-2.5 text-right font-medium whitespace-nowrap text-amber-900">
+                Overdue
+              </th>
+            ) : null}
+            {dates.map((date) => (
+              <th
+                key={date}
+                className="px-3 py-2.5 text-right font-medium whitespace-nowrap"
+              >
+                {formatCompactDate(date)}
+              </th>
+            ))}
+            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+              Needed
+            </th>
+            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+              In stock
+            </th>
+            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+              To make
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-border divide-y">
+          {groups.map((section) => (
+            <Fragment key={section.group}>
+              <tr className="bg-muted/30">
+                <td
+                  colSpan={totalColumnCount}
+                  className="text-muted-foreground px-3 py-1.5 text-xs font-semibold tracking-wide uppercase"
+                >
+                  {STOCK_GROUP_LABELS[section.group]}
+                </td>
+              </tr>
+
+              {section.rows.map((row) => {
+                const isNegativeStock = row.inStock < 0;
+                const needsWork = row.toMake > 0;
+
+                return (
+                  <tr key={row.stockItemId} className="hover:bg-muted/20">
+                    <td className="px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium">{row.name}</span>
+                        {row.isEggless ? <EgglessBadge /> : null}
+                        {row.isActive ? null : (
+                          <Badge variant="outline">Inactive</Badge>
+                        )}
+                        <span className="text-muted-foreground text-xs">
+                          ({row.unit})
+                        </span>
+                      </div>
+                    </td>
+
+                    {hasOverdue ? (
+                      <td className="bg-amber-50/40 px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap">
+                        {row.overdue > 0 ? (
+                          <button
+                            type="button"
+                            className="cursor-pointer rounded px-1.5 py-0.5 font-semibold text-amber-900 underline decoration-amber-400 underline-offset-2 hover:bg-amber-100"
+                            onClick={() => {
+                              onOpenDrilldown({
+                                stockItemId: row.stockItemId,
+                                scope: { kind: "overdue" },
+                              });
+                            }}
+                          >
+                            {formatQuantity(row.overdue, row.unit)}
+                          </button>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    ) : null}
+
+                    {dates.map((date) => {
+                      const amount = row.byDate[date] ?? 0;
+
+                      return (
+                        <td
+                          key={date}
+                          className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap"
+                        >
+                          {amount > 0 ? (
+                            <button
+                              type="button"
+                              className="hover:bg-muted cursor-pointer rounded px-1.5 py-0.5 font-medium underline decoration-dotted underline-offset-2"
+                              onClick={() => {
+                                onOpenDrilldown({
+                                  stockItemId: row.stockItemId,
+                                  scope: { kind: "date", date },
+                                });
+                              }}
+                            >
+                              {formatQuantity(amount, row.unit)}
+                            </button>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      );
+                    })}
+
+                    <td className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap">
+                      {row.needed > 0 ? (
+                        <button
+                          type="button"
+                          className="hover:bg-muted cursor-pointer rounded px-1.5 py-0.5 font-semibold underline decoration-dotted underline-offset-2"
+                          onClick={() => {
+                            onOpenDrilldown({
+                              stockItemId: row.stockItemId,
+                              scope: { kind: "needed" },
+                            });
+                          }}
+                        >
+                          {formatQuantity(row.needed, row.unit)}
+                        </button>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          {formatQuantity(0, row.unit)}
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap">
+                      <div className="flex flex-col items-end">
+                        <span
+                          className={
+                            isNegativeStock
+                              ? "text-destructive font-semibold"
+                              : "text-muted-foreground"
+                          }
+                          title={
+                            isNegativeStock
+                              ? "Negative stock (packed before batch was logged); treated as 0 for To make"
+                              : undefined
+                          }
+                        >
+                          {formatQuantity(row.inStock, row.unit)}
+                        </span>
+                        {isNegativeStock ? (
+                          <span className="text-destructive font-sans text-[11px]">
+                            Treated as 0
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-2.5 text-right font-mono text-sm whitespace-nowrap">
+                      {needsWork ? (
+                        <span className="bg-primary/10 text-primary inline-block rounded-md px-2 py-0.5 font-bold">
+                          {formatQuantity(row.toMake, row.unit)}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">
+                          {formatQuantity(0, row.unit)}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+interface MobilePrepCardProps {
+  row: PrepRowData;
+  dates: readonly string[];
+  onOpenDrilldown: (selection: PrepDrilldownSelection) => void;
+}
+
+const MobilePrepCard = ({
+  row,
+  dates,
+  onOpenDrilldown,
+}: MobilePrepCardProps) => {
+  const [expanded, setExpanded] = useState(false);
+
+  const dayEntries = dates
+    .map((date) => ({ date, amount: row.byDate[date] ?? 0 }))
+    .filter((entry) => entry.amount > 0);
+
+  const hasBreakdown = row.overdue > 0 || dayEntries.length > 0;
+  const isNegativeStock = row.inStock < 0;
+  const needsWork = row.toMake > 0;
+
+  return (
+    <Card>
+      <CardContent className="space-y-3 py-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-medium">{row.name}</span>
+          {row.isEggless ? <EgglessBadge /> : null}
+          {row.isActive ? null : <Badge variant="outline">Inactive</Badge>}
+          <span className="text-muted-foreground text-xs">({row.unit})</span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="bg-muted/40 rounded-md px-2 py-1.5">
+            <div className="text-muted-foreground text-[11px]">Needed</div>
+            {row.needed > 0 ? (
+              <button
+                type="button"
+                className="mt-0.5 cursor-pointer font-mono text-sm font-semibold underline decoration-dotted underline-offset-2"
+                onClick={() => {
+                  onOpenDrilldown({
+                    stockItemId: row.stockItemId,
+                    scope: { kind: "needed" },
+                  });
+                }}
+              >
+                {formatQuantity(row.needed, row.unit)}
+              </button>
+            ) : (
+              <div className="text-muted-foreground mt-0.5 font-mono text-sm">
+                {formatQuantity(0, row.unit)}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-muted/40 rounded-md px-2 py-1.5">
+            <div className="text-muted-foreground text-[11px]">In stock</div>
+            <div
+              className={`mt-0.5 font-mono text-sm ${
+                isNegativeStock
+                  ? "text-destructive font-semibold"
+                  : "text-foreground"
+              }`}
+            >
+              {formatQuantity(row.inStock, row.unit)}
+            </div>
+            {isNegativeStock ? (
+              <div className="text-destructive text-[10px]">Treated as 0</div>
+            ) : null}
+          </div>
+
+          <div
+            className={
+              needsWork
+                ? "bg-primary/10 rounded-md px-2 py-1.5"
+                : "bg-muted/40 rounded-md px-2 py-1.5"
+            }
+          >
+            <div className="text-muted-foreground text-[11px]">To make</div>
+            <div
+              className={`mt-0.5 font-mono text-sm ${
+                needsWork ? "text-primary font-bold" : "text-muted-foreground"
+              }`}
+            >
+              {formatQuantity(row.toMake, row.unit)}
+            </div>
+          </div>
+        </div>
+
+        {hasBreakdown ? (
+          <div className="border-border border-t pt-2">
+            <button
+              type="button"
+              aria-expanded={expanded}
+              className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center justify-between text-xs font-medium"
+              onClick={() => {
+                setExpanded((current) => !current);
+              }}
+            >
+              <span>
+                Per-day breakdown (
+                {(row.overdue > 0 ? 1 : 0) + dayEntries.length})
+              </span>
+              {expanded ? (
+                <ChevronDownIcon className="size-4" />
+              ) : (
+                <ChevronRightIcon className="size-4" />
+              )}
+            </button>
+
+            {expanded ? (
+              <div className="mt-2 space-y-1.5">
+                {row.overdue > 0 ? (
+                  <button
+                    type="button"
+                    className="flex w-full cursor-pointer items-center justify-between rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 hover:bg-amber-100"
+                    onClick={() => {
+                      onOpenDrilldown({
+                        stockItemId: row.stockItemId,
+                        scope: { kind: "overdue" },
+                      });
+                    }}
+                  >
+                    <span className="font-medium">Overdue</span>
+                    <span className="font-mono font-semibold">
+                      {formatQuantity(row.overdue, row.unit)}
+                    </span>
+                  </button>
+                ) : null}
+
+                {dayEntries.map((entry) => (
+                  <button
+                    key={entry.date}
+                    type="button"
+                    className="bg-muted/40 hover:bg-muted flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-xs"
+                    onClick={() => {
+                      onOpenDrilldown({
+                        stockItemId: row.stockItemId,
+                        scope: { kind: "date", date: entry.date },
+                      });
+                    }}
+                  >
+                    <span>{formatCompactDate(entry.date)}</span>
+                    <span className="font-mono font-semibold">
+                      {formatQuantity(entry.amount, row.unit)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+};
+
+interface MobilePrepListProps {
+  groups: readonly GroupedRows[];
+  dates: readonly string[];
+  onOpenDrilldown: (selection: PrepDrilldownSelection) => void;
+}
+
+const MobilePrepList = ({
+  groups,
+  dates,
+  onOpenDrilldown,
+}: MobilePrepListProps) => (
+  <div className="space-y-4 md:hidden">
+    {groups.map((section) => (
+      <div key={section.group} className="space-y-2">
+        <h2 className="text-muted-foreground px-1 text-xs font-semibold tracking-wide uppercase">
+          {STOCK_GROUP_LABELS[section.group]}
+        </h2>
+        <div className="space-y-2.5">
+          {section.rows.map((row) => (
+            <MobilePrepCard
+              key={row.stockItemId}
+              row={row}
+              dates={dates}
+              onOpenDrilldown={onOpenDrilldown}
+            />
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+interface PrepControlsCardProps {
+  data: PrepSummaryResponse | undefined;
+  effectiveFrom: string;
+  effectiveTo: string;
+  hasCustomRange: boolean;
+  isDefaultRange: boolean;
+  showNoDemand: boolean;
+  wholeSeasonRange: CustomRange | null;
+  onChangeRange: (range: CustomRange | null) => void;
+  onChangeShowNoDemand: (checked: boolean) => void;
+}
+
+const PrepControlsCard = ({
+  data,
+  effectiveFrom,
+  effectiveTo,
+  hasCustomRange,
+  isDefaultRange,
+  showNoDemand,
+  wholeSeasonRange,
+  onChangeRange,
+  onChangeShowNoDemand,
+}: PrepControlsCardProps) => (
+  <Card>
+    <CardContent className="space-y-3 py-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-1">
+          <Label htmlFor="prep-from-date" className="text-xs">
+            From date
+          </Label>
+          <Input
+            id="prep-from-date"
+            type="date"
+            value={effectiveFrom}
+            onChange={(event) => {
+              const nextFrom = event.target.value;
+
+              if (nextFrom.length === 0) {
+                return;
+              }
+
+              const currentTo = effectiveTo.length > 0 ? effectiveTo : nextFrom;
+
+              onChangeRange({
+                from: nextFrom,
+                to: nextFrom > currentTo ? nextFrom : currentTo,
+              });
+            }}
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor="prep-to-date" className="text-xs">
+            To date
+          </Label>
+          <Input
+            id="prep-to-date"
+            type="date"
+            value={effectiveTo}
+            onChange={(event) => {
+              const nextTo = event.target.value;
+
+              if (nextTo.length === 0) {
+                return;
+              }
+
+              const currentFrom =
+                effectiveFrom.length > 0 ? effectiveFrom : nextTo;
+
+              onChangeRange({
+                from: nextTo < currentFrom ? nextTo : currentFrom,
+                to: nextTo,
+              });
+            }}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-end gap-1.5 sm:col-span-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const today = todayInKolkata();
+
+              onChangeRange({ from: today, to: today });
+            }}
+          >
+            Today
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const today = todayInKolkata();
+
+              onChangeRange({
+                from: today,
+                to: addDaysIso(today, 6),
+              });
+            }}
+          >
+            Next 7 days
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={wholeSeasonRange === null}
+            onClick={() => {
+              if (wholeSeasonRange !== null) {
+                onChangeRange(wholeSeasonRange);
+              }
+            }}
+          >
+            Whole season
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={!hasCustomRange || isDefaultRange}
+            onClick={() => {
+              onChangeRange(null);
+            }}
+          >
+            <RotateCcwIcon className="size-3.5" />
+            Reset to default
+          </Button>
+        </div>
+      </div>
+
+      <div className="border-border flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+        <label
+          htmlFor="prep-show-no-demand"
+          className="flex cursor-pointer items-center gap-2 text-sm"
+        >
+          <Checkbox
+            id="prep-show-no-demand"
+            checked={showNoDemand}
+            onCheckedChange={(checked) => {
+              onChangeShowNoDemand(checked === true);
+            }}
+          />
+          <span>Show items with no demand</span>
+        </label>
+
+        {data === undefined ? null : (
+          <span className="text-muted-foreground text-xs">
+            Showing {formatCompactDate(data.range.from)} –{" "}
+            {formatCompactDate(data.range.to)}
+          </span>
+        )}
+      </div>
+    </CardContent>
+  </Card>
+);
+
+interface PrepStatusBannersProps {
+  data: PrepSummaryResponse | undefined;
+  negativeStockCount: number;
+}
+
+const PrepStatusBanners = ({
+  data,
+  negativeStockCount,
+}: PrepStatusBannersProps) => (
+  <>
+    {data !== undefined && data.hasOverdue ? (
+      <output className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+        <AlertTriangleIcon className="size-4 shrink-0" />
+        <span>
+          Unpacked lines due before {formatCompactDate(data.range.from)} are
+          shown in the Overdue column and included in Needed.
+        </span>
+      </output>
+    ) : null}
+
+    {negativeStockCount > 0 ? (
+      <output className="border-destructive/30 bg-destructive/10 text-destructive flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm">
+        <AlertTriangleIcon className="size-4 shrink-0" />
+        <span>
+          <strong>{negativeStockCount}</strong>{" "}
+          {negativeStockCount === 1 ? "item has" : "items have"} negative stock
+          on hand (treated as 0 when calculating To make).
+        </span>
+      </output>
+    ) : null}
+  </>
+);
+
+interface PrepHeaderProps {
+  data: PrepSummaryResponse | undefined;
+  itemsToMakeCount: number;
+}
+
+const PrepHeader = ({ data, itemsToMakeCount }: PrepHeaderProps) => (
+  <div className="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h1 className="text-2xl font-semibold tracking-tight">Prep</h1>
+      <p className="text-muted-foreground text-sm">
+        What the kitchen needs to make for open unpacked orders, with boxes
+        broken down into components.
+      </p>
+    </div>
+
+    {data === undefined ? null : (
+      <div className="text-muted-foreground flex max-w-full min-w-0 flex-wrap items-center gap-2 text-xs">
+        <Badge variant="outline" className="shrink-0">
+          {itemsToMakeCount} {itemsToMakeCount === 1 ? "item" : "items"} to make
+        </Badge>
+        {data.activeSeason === null ? null : (
+          <Badge
+            variant="secondary"
+            className="block max-w-full truncate"
+            title={data.activeSeason.name}
+          >
+            {data.activeSeason.name}
+          </Badge>
+        )}
+      </div>
+    )}
+  </div>
+);
+
+interface PrepBodyProps {
+  isLoading: boolean;
+  errorMessage: string | null;
+  data: PrepSummaryResponse | undefined;
+  groupedRows: readonly GroupedRows[];
+  showNoDemand: boolean;
+  onShowAllItems: () => void;
+  onOpenDrilldown: (selection: PrepDrilldownSelection) => void;
+}
+
+const PrepBody = ({
+  isLoading,
+  errorMessage,
+  data,
+  groupedRows,
+  showNoDemand,
+  onShowAllItems,
+  onOpenDrilldown,
+}: PrepBodyProps) => {
+  if (errorMessage !== null) {
+    return <ErrorBanner message={errorMessage} />;
+  }
+
+  if (isLoading) {
+    return (
+      <p className="text-muted-foreground text-sm">Loading prep view...</p>
+    );
+  }
+
+  if (data === undefined) {
+    return null;
+  }
+
+  if (groupedRows.length === 0) {
+    return (
+      <Card>
+        <CardContent className="space-y-3 py-10 text-center">
+          <p className="text-muted-foreground text-sm">
+            Nothing is needed in this date range.
+          </p>
+          {!showNoDemand && data.rows.length > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onShowAllItems}
+            >
+              Show all stock items ({data.rows.length})
+            </Button>
+          ) : null}
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <>
+      <DesktopPrepTable
+        groups={groupedRows}
+        dates={data.dates}
+        hasOverdue={data.hasOverdue}
+        onOpenDrilldown={onOpenDrilldown}
+      />
+      <MobilePrepList
+        groups={groupedRows}
+        dates={data.dates}
+        onOpenDrilldown={onOpenDrilldown}
+      />
+    </>
+  );
+};
+
+const getPrepErrorMessage = (
+  isError: boolean,
+  error: Error | null
+): string | null => {
+  if (!isError) {
+    return null;
+  }
+
+  return error?.message ?? "Could not load prep table";
+};
+
+export const PrepPage = () => {
+  const [customRange, setCustomRange] = useState<CustomRange | null>(null);
+  const [showNoDemand, setShowNoDemand] = useState(false);
+
+  const [drilldownSelection, setDrilldownSelection] =
+    useState<PrepDrilldownSelection | null>(null);
+
+  const prepQuery = useQuery({
+    queryKey: prepQueryKeys.table(
+      customRange?.from ?? null,
+      customRange?.to ?? null
+    ),
+    queryFn: async () => {
+      const res = await api.api.prep.$get({
+        query:
+          customRange === null
+            ? {}
+            : { from: customRange.from, to: customRange.to },
+      });
+
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Could not load prep table"));
+      }
+
+      return await res.json();
+    },
+  });
+
+  const { data } = prepQuery;
+  const effectiveFrom = customRange?.from ?? data?.range.from ?? "";
+  const effectiveTo = customRange?.to ?? data?.range.to ?? "";
+
+  const isDefaultRange =
+    data !== undefined &&
+    effectiveFrom === data.defaultRange.from &&
+    effectiveTo === data.defaultRange.to;
+
+  const visibleRows = useMemo(() => {
+    if (data === undefined) {
+      return [];
+    }
+
+    return showNoDemand ? data.rows : data.rows.filter((row) => row.needed > 0);
+  }, [data, showNoDemand]);
+
+  const groupedRows = useMemo(
+    (): GroupedRows[] =>
+      STOCK_GROUPS.map((group) => ({
+        group,
+        rows: visibleRows.filter((row) => row.group === group),
+      })).filter((section) => section.rows.length > 0),
+    [visibleRows]
+  );
+
+  const itemsToMakeCount = useMemo(
+    () => (data?.rows ?? []).filter((row) => row.toMake > 0).length,
+    [data]
+  );
+
+  const negativeStockCount = useMemo(
+    () => visibleRows.filter((row) => row.inStock < 0).length,
+    [visibleRows]
+  );
+
+  const wholeSeasonRange =
+    data === undefined ? null : computeWholeSeasonRange(data);
+
+  const drilldownTarget = useMemo(
+    () => resolveDrilldownTarget(data, drilldownSelection),
+    [data, drilldownSelection]
+  );
+
+  if (
+    data !== undefined &&
+    drilldownSelection !== null &&
+    drilldownTarget === null
+  ) {
+    setDrilldownSelection(null);
+  }
+
+  const handleChangeRange = (nextRange: CustomRange | null) => {
+    setCustomRange(nextRange);
+    setDrilldownSelection(null);
+  };
+
+  const errorMessage = getPrepErrorMessage(prepQuery.isError, prepQuery.error);
+
+  return (
+    <div className="space-y-5">
+      <PrepHeader data={data} itemsToMakeCount={itemsToMakeCount} />
+
+      <PrepControlsCard
+        data={data}
+        effectiveFrom={effectiveFrom}
+        effectiveTo={effectiveTo}
+        hasCustomRange={customRange !== null}
+        isDefaultRange={isDefaultRange}
+        showNoDemand={showNoDemand}
+        wholeSeasonRange={wholeSeasonRange}
+        onChangeRange={handleChangeRange}
+        onChangeShowNoDemand={setShowNoDemand}
+      />
+
+      <PrepStatusBanners data={data} negativeStockCount={negativeStockCount} />
+
+      <PrepBody
+        isLoading={prepQuery.isLoading}
+        errorMessage={errorMessage}
+        data={data}
+        groupedRows={groupedRows}
+        showNoDemand={showNoDemand}
+        onShowAllItems={() => {
+          setShowNoDemand(true);
+        }}
+        onOpenDrilldown={setDrilldownSelection}
+      />
+
+      <PrepDrilldownDialog
+        target={drilldownTarget}
+        rangeFrom={effectiveFrom}
+        onClose={() => {
+          setDrilldownSelection(null);
+        }}
+      />
+    </div>
+  );
+};

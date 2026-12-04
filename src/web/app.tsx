@@ -10,6 +10,7 @@ import { OrderDetailPage } from "@/routes/orders/order-detail-page";
 import { OrderFormPage } from "@/routes/orders/order-form-page";
 import { OrdersPage } from "@/routes/orders/orders-page";
 import { PlaceholderPage } from "@/routes/placeholder";
+import { PrepPage } from "@/routes/prep/prep-page";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,7 +35,7 @@ export const App = () => (
             path="calendar"
             element={<PlaceholderPage title="Calendar" />}
           />
-          <Route path="prep" element={<PlaceholderPage title="Prep" />} />
+          <Route path="prep" element={<PrepPage />} />
           <Route path="inventory" element={<InventoryPage />} />
           <Route path="menu" element={<MenuPage />} />
           <Route path="customers" element={<CustomersPage />} />

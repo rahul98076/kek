@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, readApiError, stockQueryKeys } from "@/lib/api";
+import { api, prepQueryKeys, readApiError, stockQueryKeys } from "@/lib/api";
 import type { StockOnHandItem } from "@/lib/api";
 import { formatQuantity } from "@/lib/format";
 import { STOCK_GROUP_LABELS } from "@/lib/labels";
@@ -111,7 +111,10 @@ export const LogBatchDialog = ({
       return await res.json();
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: stockQueryKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
+      ]);
       onOpenChange(false);
     },
     onError: (err) => {
@@ -289,7 +292,10 @@ export const AdjustStockDialog = ({
       return await res.json();
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: stockQueryKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
+      ]);
       onOpenChange(false);
     },
     onError: (err) => {
@@ -473,7 +479,10 @@ export const ConvertStockDialog = ({
       return await res.json();
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: stockQueryKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
+      ]);
       onOpenChange(false);
     },
     onError: (err) => {

@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, menuQueryKeys, readApiError } from "@/lib/api";
+import { api, menuQueryKeys, prepQueryKeys, readApiError } from "@/lib/api";
 import type { SeasonWithVariants } from "@/lib/api";
 
 import type { UpdateSeasonInput } from "../../../shared/menu";
@@ -108,7 +108,10 @@ export const SeasonDialog = ({
       }
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: menuQueryKeys.seasons });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: menuQueryKeys.seasons }),
+        queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
+      ]);
       onOpenChange(false);
     },
     onError: (err) => {

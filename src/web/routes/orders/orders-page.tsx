@@ -42,6 +42,7 @@ import {
   customerQueryKeys,
   menuQueryKeys,
   orderQueryKeys,
+  prepQueryKeys,
   readApiError,
   readApiErrorDetails,
   stockQueryKeys,
@@ -720,6 +721,7 @@ export const OrdersPage = () => {
       queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
       queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
       queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
     ]);
   };
 
