@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { AppLayout } from "@/components/app-layout";
 import { CustomerDetailPage } from "@/routes/customers/customer-detail-page";
 import { CustomersPage } from "@/routes/customers/customers-page";
+import { InventoryPage } from "@/routes/inventory/inventory-page";
 import { MenuPage } from "@/routes/menu/menu-page";
 import { OrderDetailPage } from "@/routes/orders/order-detail-page";
 import { OrderFormPage } from "@/routes/orders/order-form-page";
@@ -34,10 +35,7 @@ export const App = () => (
             element={<PlaceholderPage title="Calendar" />}
           />
           <Route path="prep" element={<PlaceholderPage title="Prep" />} />
-          <Route
-            path="inventory"
-            element={<PlaceholderPage title="Inventory" />}
-          />
+          <Route path="inventory" element={<InventoryPage />} />
           <Route path="menu" element={<MenuPage />} />
           <Route path="customers" element={<CustomersPage />} />
           <Route path="customers/:id" element={<CustomerDetailPage />} />

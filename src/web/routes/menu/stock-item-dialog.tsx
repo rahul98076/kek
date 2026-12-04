@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, menuQueryKeys, readApiError } from "@/lib/api";
+import { api, menuQueryKeys, readApiError, stockQueryKeys } from "@/lib/api";
 import type { StockItem } from "@/lib/api";
 import { STOCK_GROUP_LABELS, STOCK_UNIT_LABELS } from "@/lib/labels";
 
@@ -236,6 +236,7 @@ export const StockItemDialog = ({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: menuQueryKeys.stockItems }),
         queryClient.invalidateQueries({ queryKey: menuQueryKeys.products }),
+        queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
       ]);
       onOpenChange(false);
     },
