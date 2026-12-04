@@ -2,7 +2,9 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 
 import type { Db } from "./db/client";
+import { createCustomerRoutes } from "./routes/customers";
 import { createProductRoutes, createVariantRoutes } from "./routes/menu";
+import { createOrderRoutes } from "./routes/orders";
 import { createSeasonRoutes } from "./routes/seasons";
 import { createStockItemRoutes } from "./routes/stock-items";
 
@@ -20,6 +22,8 @@ export const createApp = (db: Db) =>
     .route("/stock-items", createStockItemRoutes(db))
     .route("/products", createProductRoutes(db))
     .route("/variants", createVariantRoutes(db))
-    .route("/seasons", createSeasonRoutes(db));
+    .route("/seasons", createSeasonRoutes(db))
+    .route("/customers", createCustomerRoutes(db))
+    .route("/orders", createOrderRoutes(db));
 
 export type AppType = ReturnType<typeof createApp>;
