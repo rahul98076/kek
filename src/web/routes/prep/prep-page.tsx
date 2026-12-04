@@ -3,6 +3,7 @@ import {
   AlertTriangleIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  PrinterIcon,
   RotateCcwIcon,
 } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
@@ -22,6 +23,7 @@ import type {
 } from "@/lib/api";
 import { formatCompactDate, formatQuantity } from "@/lib/format";
 import { STOCK_GROUP_LABELS } from "@/lib/labels";
+import { useBusinessSettings } from "@/lib/use-business-settings";
 import { ErrorBanner } from "@/routes/menu/form-controls";
 
 import { STOCK_GROUPS } from "../../../shared/domain";
@@ -29,6 +31,7 @@ import type { StockGroup } from "../../../shared/domain";
 import { addDaysIso, todayInKolkata } from "../../../shared/order-logic";
 import { PrepDrilldownDialog } from "./prep-drilldown-dialog";
 import type { PrepDrilldownTarget } from "./prep-drilldown-dialog";
+import { PrepPrintSheets } from "./prep-print-sheets";
 
 interface CustomRange {
   from: string;
@@ -158,42 +161,44 @@ const DesktopPrepTable = ({
   const totalColumnCount = 4 + (hasOverdue ? 1 : 0) + dates.length;
 
   return (
-    <div className="border-border hidden overflow-x-auto rounded-lg border md:block">
-      <table className="w-full border-collapse text-left text-sm">
-        <thead className="bg-muted/50 border-border border-b text-xs">
+    <div className="border-border hidden overflow-x-auto rounded-lg border md:block print:hidden">
+      <table className="kek-prep-table w-full border-collapse text-left text-sm print:text-sm print:text-black">
+        <thead className="bg-muted/50 border-border border-b text-xs print:border-b-2 print:border-black print:bg-white print:text-xs">
           <tr>
-            <th className="px-3 py-2.5 font-medium whitespace-nowrap">Item</th>
+            <th className="px-3 py-2.5 font-medium whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:font-bold">
+              Item
+            </th>
             {hasOverdue ? (
-              <th className="bg-amber-50/70 px-3 py-2.5 text-right font-medium whitespace-nowrap text-amber-900">
+              <th className="bg-amber-50/70 px-3 py-2.5 text-right font-medium whitespace-nowrap text-amber-900 print:border print:border-black/40 print:bg-neutral-100 print:px-2 print:py-1.5 print:font-bold print:text-black">
                 Overdue
               </th>
             ) : null}
             {dates.map((date) => (
               <th
                 key={date}
-                className="px-3 py-2.5 text-right font-medium whitespace-nowrap"
+                className="px-3 py-2.5 text-right font-medium whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:font-bold"
               >
                 {formatCompactDate(date)}
               </th>
             ))}
-            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:font-bold">
               Needed
             </th>
-            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:font-bold">
               In stock
             </th>
-            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+            <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:font-bold">
               To make
             </th>
           </tr>
         </thead>
-        <tbody className="divide-border divide-y">
+        <tbody className="divide-border divide-y print:divide-black/30">
           {groups.map((section) => (
             <Fragment key={section.group}>
-              <tr className="bg-muted/30">
+              <tr className="bg-muted/30 print:bg-neutral-100">
                 <td
                   colSpan={totalColumnCount}
-                  className="text-muted-foreground px-3 py-1.5 text-xs font-semibold tracking-wide uppercase"
+                  className="text-muted-foreground px-3 py-1.5 text-xs font-semibold tracking-wide uppercase print:border print:border-black/40 print:px-2 print:py-1 print:font-bold print:text-black"
                 >
                   {STOCK_GROUP_LABELS[section.group]}
                 </td>
@@ -204,26 +209,45 @@ const DesktopPrepTable = ({
                 const needsWork = row.toMake > 0;
 
                 return (
-                  <tr key={row.stockItemId} className="hover:bg-muted/20">
-                    <td className="px-3 py-2.5">
+                  <tr
+                    key={row.stockItemId}
+                    className="hover:bg-muted/20 print:hover:bg-transparent"
+                  >
+                    <td className="px-3 py-2.5 print:border print:border-black/40 print:px-2 print:py-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium">{row.name}</span>
-                        {row.isEggless ? <EgglessBadge /> : null}
+                        <span className="font-medium print:font-semibold">
+                          {row.name}
+                        </span>
+                        {row.isEggless ? (
+                          <>
+                            <span className="print:hidden">
+                              <EgglessBadge />
+                            </span>
+                            <span className="hidden rounded border border-black px-1 text-[10px] font-bold uppercase print:inline-block">
+                              Eggless
+                            </span>
+                          </>
+                        ) : null}
                         {row.isActive ? null : (
-                          <Badge variant="outline">Inactive</Badge>
+                          <Badge
+                            variant="outline"
+                            className="print:border-black print:text-black"
+                          >
+                            Inactive
+                          </Badge>
                         )}
-                        <span className="text-muted-foreground text-xs">
+                        <span className="text-muted-foreground text-xs print:text-black">
                           ({row.unit})
                         </span>
                       </div>
                     </td>
 
                     {hasOverdue ? (
-                      <td className="bg-amber-50/40 px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap">
+                      <td className="bg-amber-50/40 px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap print:border print:border-black/40 print:bg-white print:px-2 print:py-1.5 print:text-sm">
                         {row.overdue > 0 ? (
                           <button
                             type="button"
-                            className="cursor-pointer rounded px-1.5 py-0.5 font-semibold text-amber-900 underline decoration-amber-400 underline-offset-2 hover:bg-amber-100"
+                            className="cursor-pointer rounded px-1.5 py-0.5 font-semibold text-amber-900 underline decoration-amber-400 underline-offset-2 hover:bg-amber-100 print:p-0 print:text-black print:no-underline"
                             onClick={() => {
                               onOpenDrilldown({
                                 stockItemId: row.stockItemId,
@@ -234,7 +258,9 @@ const DesktopPrepTable = ({
                             {formatQuantity(row.overdue, row.unit)}
                           </button>
                         ) : (
-                          <span className="text-muted-foreground">—</span>
+                          <span className="text-muted-foreground print:text-black/40">
+                            —
+                          </span>
                         )}
                       </td>
                     ) : null}
@@ -245,12 +271,12 @@ const DesktopPrepTable = ({
                       return (
                         <td
                           key={date}
-                          className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap"
+                          className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:text-sm"
                         >
                           {amount > 0 ? (
                             <button
                               type="button"
-                              className="hover:bg-muted cursor-pointer rounded px-1.5 py-0.5 font-medium underline decoration-dotted underline-offset-2"
+                              className="hover:bg-muted cursor-pointer rounded px-1.5 py-0.5 font-medium underline decoration-dotted underline-offset-2 print:p-0 print:text-black print:no-underline"
                               onClick={() => {
                                 onOpenDrilldown({
                                   stockItemId: row.stockItemId,
@@ -261,17 +287,19 @@ const DesktopPrepTable = ({
                               {formatQuantity(amount, row.unit)}
                             </button>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground print:text-black/40">
+                              —
+                            </span>
                           )}
                         </td>
                       );
                     })}
 
-                    <td className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap">
+                    <td className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:text-sm">
                       {row.needed > 0 ? (
                         <button
                           type="button"
-                          className="hover:bg-muted cursor-pointer rounded px-1.5 py-0.5 font-semibold underline decoration-dotted underline-offset-2"
+                          className="hover:bg-muted cursor-pointer rounded px-1.5 py-0.5 font-semibold underline decoration-dotted underline-offset-2 print:p-0 print:text-black print:no-underline"
                           onClick={() => {
                             onOpenDrilldown({
                               stockItemId: row.stockItemId,
@@ -282,19 +310,19 @@ const DesktopPrepTable = ({
                           {formatQuantity(row.needed, row.unit)}
                         </button>
                       ) : (
-                        <span className="text-muted-foreground">
+                        <span className="text-muted-foreground print:text-black/60">
                           {formatQuantity(0, row.unit)}
                         </span>
                       )}
                     </td>
 
-                    <td className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap">
+                    <td className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:text-sm">
                       <div className="flex flex-col items-end">
                         <span
                           className={
                             isNegativeStock
-                              ? "text-destructive font-semibold"
-                              : "text-muted-foreground"
+                              ? "text-destructive font-semibold print:text-black"
+                              : "text-muted-foreground print:text-black"
                           }
                           title={
                             isNegativeStock
@@ -305,20 +333,20 @@ const DesktopPrepTable = ({
                           {formatQuantity(row.inStock, row.unit)}
                         </span>
                         {isNegativeStock ? (
-                          <span className="text-destructive font-sans text-[11px]">
+                          <span className="text-destructive font-sans text-[11px] print:text-black">
                             Treated as 0
                           </span>
                         ) : null}
                       </div>
                     </td>
 
-                    <td className="px-3 py-2.5 text-right font-mono text-sm whitespace-nowrap">
+                    <td className="px-3 py-2.5 text-right font-mono text-sm whitespace-nowrap print:border print:border-black/40 print:px-2 print:py-1.5 print:text-base">
                       {needsWork ? (
-                        <span className="bg-primary/10 text-primary inline-block rounded-md px-2 py-0.5 font-bold">
+                        <span className="bg-primary/10 text-primary inline-block rounded-md px-2 py-0.5 font-bold print:rounded-none print:border print:border-black print:bg-white print:px-1.5 print:py-0 print:text-black">
                           {formatQuantity(row.toMake, row.unit)}
                         </span>
                       ) : (
-                        <span className="text-muted-foreground text-xs">
+                        <span className="text-muted-foreground text-xs print:text-black/60">
                           {formatQuantity(0, row.unit)}
                         </span>
                       )}
@@ -501,7 +529,7 @@ const MobilePrepList = ({
   dates,
   onOpenDrilldown,
 }: MobilePrepListProps) => (
-  <div className="space-y-4 md:hidden">
+  <div className="space-y-4 md:hidden print:hidden">
     {groups.map((section) => (
       <div key={section.group} className="space-y-2">
         <h2 className="text-muted-foreground px-1 text-xs font-semibold tracking-wide uppercase">
@@ -545,7 +573,7 @@ const PrepControlsCard = ({
   onChangeRange,
   onChangeShowNoDemand,
 }: PrepControlsCardProps) => (
-  <Card>
+  <Card className="print:hidden">
     <CardContent className="space-y-3 py-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1">
@@ -692,8 +720,8 @@ const PrepStatusBanners = ({
 }: PrepStatusBannersProps) => (
   <>
     {data !== undefined && data.hasOverdue ? (
-      <output className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
-        <AlertTriangleIcon className="size-4 shrink-0" />
+      <output className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 print:rounded-none print:border-black print:bg-white print:px-2 print:py-1 print:text-xs print:text-black">
+        <AlertTriangleIcon className="size-4 shrink-0 print:size-3.5" />
         <span>
           Unpacked lines due before {formatCompactDate(data.range.from)} are
           shown in the Overdue column and included in Needed.
@@ -702,8 +730,8 @@ const PrepStatusBanners = ({
     ) : null}
 
     {negativeStockCount > 0 ? (
-      <output className="border-destructive/30 bg-destructive/10 text-destructive flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm">
-        <AlertTriangleIcon className="size-4 shrink-0" />
+      <output className="border-destructive/30 bg-destructive/10 text-destructive flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm print:rounded-none print:border-black print:bg-white print:px-2 print:py-1 print:text-xs print:text-black">
+        <AlertTriangleIcon className="size-4 shrink-0 print:size-3.5" />
         <span>
           <strong>{negativeStockCount}</strong>{" "}
           {negativeStockCount === 1 ? "item has" : "items have"} negative stock
@@ -717,10 +745,19 @@ const PrepStatusBanners = ({
 interface PrepHeaderProps {
   data: PrepSummaryResponse | undefined;
   itemsToMakeCount: number;
+  hasRows: boolean;
+  settingsReady: boolean;
+  onPrint: () => void;
 }
 
-const PrepHeader = ({ data, itemsToMakeCount }: PrepHeaderProps) => (
-  <div className="flex flex-wrap items-start justify-between gap-3">
+const PrepHeader = ({
+  data,
+  itemsToMakeCount,
+  hasRows,
+  settingsReady,
+  onPrint,
+}: PrepHeaderProps) => (
+  <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Prep</h1>
       <p className="text-muted-foreground text-sm">
@@ -729,22 +766,35 @@ const PrepHeader = ({ data, itemsToMakeCount }: PrepHeaderProps) => (
       </p>
     </div>
 
-    {data === undefined ? null : (
-      <div className="text-muted-foreground flex max-w-full min-w-0 flex-wrap items-center gap-2 text-xs">
-        <Badge variant="outline" className="shrink-0">
-          {itemsToMakeCount} {itemsToMakeCount === 1 ? "item" : "items"} to make
-        </Badge>
-        {data.activeSeason === null ? null : (
-          <Badge
-            variant="secondary"
-            className="block max-w-full truncate"
-            title={data.activeSeason.name}
-          >
-            {data.activeSeason.name}
+    <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+      {data === undefined ? null : (
+        <div className="text-muted-foreground flex max-w-full min-w-0 flex-wrap items-center gap-2 text-xs">
+          <Badge variant="outline" className="shrink-0">
+            {itemsToMakeCount} {itemsToMakeCount === 1 ? "item" : "items"} to
+            make
           </Badge>
-        )}
-      </div>
-    )}
+          {data.activeSeason === null ? null : (
+            <Badge
+              variant="secondary"
+              className="block max-w-full truncate"
+              title={data.activeSeason.name}
+            >
+              {data.activeSeason.name}
+            </Badge>
+          )}
+        </div>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={!hasRows || !settingsReady}
+        onClick={onPrint}
+      >
+        <PrinterIcon className="size-4" />
+        Print
+      </Button>
+    </div>
   </div>
 );
 
@@ -822,14 +872,21 @@ const PrepBody = ({
 
 const getPrepErrorMessage = (
   isError: boolean,
-  error: Error | null
+  error: Error | null,
+  fallback = "Could not load prep table"
 ): string | null => {
   if (!isError) {
     return null;
   }
 
-  return error?.message ?? "Could not load prep table";
+  return error?.message ?? fallback;
 };
+
+const isPrepPrintReady = (
+  prepSuccess: boolean,
+  prepFetchStatus: string,
+  settingsReady: boolean
+): boolean => prepSuccess && prepFetchStatus === "idle" && settingsReady;
 
 export const PrepPage = () => {
   const [customRange, setCustomRange] = useState<CustomRange | null>(null);
@@ -837,6 +894,8 @@ export const PrepPage = () => {
 
   const [drilldownSelection, setDrilldownSelection] =
     useState<PrepDrilldownSelection | null>(null);
+
+  const settingsQuery = useBusinessSettings();
 
   const prepQuery = useQuery({
     queryKey: prepQueryKeys.table(
@@ -918,9 +977,31 @@ export const PrepPage = () => {
 
   const errorMessage = getPrepErrorMessage(prepQuery.isError, prepQuery.error);
 
+  const settingsErrorMessage = getPrepErrorMessage(
+    settingsQuery.isError,
+    settingsQuery.error,
+    "Could not load business settings"
+  );
+
+  const printReady = isPrepPrintReady(
+    prepQuery.isSuccess,
+    prepQuery.fetchStatus,
+    settingsQuery.isReady
+  );
+
   return (
-    <div className="space-y-5">
-      <PrepHeader data={data} itemsToMakeCount={itemsToMakeCount} />
+    <div className="space-y-5 print:space-y-3">
+      <PrepHeader
+        data={data}
+        itemsToMakeCount={itemsToMakeCount}
+        hasRows={groupedRows.length > 0}
+        settingsReady={printReady}
+        onPrint={() => {
+          window.print();
+        }}
+      />
+
+      <ErrorBanner message={settingsErrorMessage} />
 
       <PrepControlsCard
         data={data}
@@ -946,6 +1027,13 @@ export const PrepPage = () => {
           setShowNoDemand(true);
         }}
         onOpenDrilldown={setDrilldownSelection}
+      />
+
+      <PrepPrintSheets
+        ready={printReady}
+        businessName={settingsQuery.settings?.businessName}
+        data={data}
+        groups={groupedRows}
       />
 
       <PrepDrilldownDialog

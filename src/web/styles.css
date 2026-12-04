@@ -168,7 +168,21 @@
     color: #000 !important;
   }
 
+  .font-mono {
+    font-family: var(--font-sans) !important;
+    font-variant-numeric: tabular-nums;
+  }
+
   .kek-slip {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .kek-prep-table thead {
+    display: table-header-group;
+  }
+
+  .kek-prep-table tr {
     break-inside: avoid;
     page-break-inside: avoid;
   }

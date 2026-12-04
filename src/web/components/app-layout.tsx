@@ -97,7 +97,7 @@ export const AppLayout = () => {
 
   return (
     <div className="bg-background text-foreground flex min-h-screen flex-col md:flex-row">
-      <header className="border-border bg-card sticky top-0 z-30 flex h-14 items-center justify-between border-b px-4 md:hidden">
+      <header className="border-border bg-card sticky top-0 z-30 flex h-14 items-center justify-between border-b px-4 md:hidden print:hidden">
         <div className="flex items-baseline gap-2">
           <span className="text-lg font-semibold tracking-tight">kek</span>
           <span className="text-muted-foreground text-xs">
@@ -121,7 +121,7 @@ export const AppLayout = () => {
       {mobileNavOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="border-border bg-card border-b px-3 py-2 md:hidden"
+          className="border-border bg-card border-b px-3 py-2 md:hidden print:hidden"
         >
           <ul className="grid grid-cols-2 gap-1">
             {NAV_ITEMS.map((item) => {
@@ -146,7 +146,7 @@ export const AppLayout = () => {
         </nav>
       )}
 
-      <aside className="border-border bg-sidebar hidden w-56 shrink-0 border-r md:flex md:flex-col">
+      <aside className="border-border bg-sidebar hidden w-56 shrink-0 border-r md:flex md:flex-col print:hidden">
         <div className="border-border flex h-14 flex-col justify-center border-b px-4">
           <span className="text-base font-semibold tracking-tight">kek</span>
           <span className="text-muted-foreground text-xs">
@@ -171,12 +171,12 @@ export const AppLayout = () => {
         </nav>
       </aside>
 
-      <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 md:py-6">
-        <div className="mx-auto max-w-5xl">
+      <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 md:py-6 print:p-0">
+        <div className="mx-auto max-w-5xl print:max-w-none">
           {isRestoring && (
             <output
               aria-live="polite"
-              className="mb-4 flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-950 dark:text-amber-100"
+              className="mb-4 flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-950 dark:text-amber-100 print:hidden"
             >
               <Loader2Icon className="size-4 shrink-0 animate-spin" />
               <span>
