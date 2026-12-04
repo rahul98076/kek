@@ -1,0 +1,965 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  createColumnHelper,
+  createSortedRowModel,
+  flexRender,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  tableFeatures,
+  useTable,
+} from "@tanstack/react-table";
+import type { SortingState } from "@tanstack/react-table";
+import {
+  ArrowDownIcon,
+  ArrowUpDownIcon,
+  ArrowUpIcon,
+  BanIcon,
+  EyeIcon,
+  IndianRupeeIcon,
+  PencilIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SearchIcon,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link } from "react-router";
+
+import {
+  EgglessBadge,
+  OrderStatusBadge,
+  PaymentStatusBadge,
+} from "@/components/status-badges";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  api,
+  customerQueryKeys,
+  menuQueryKeys,
+  orderQueryKeys,
+  readApiError,
+} from "@/lib/api";
+import type { OrderListFilters, OrderSummary } from "@/lib/api";
+import { formatDueSchedule, formatRupees } from "@/lib/format";
+import {
+  DERIVED_ORDER_STATUS_LABELS,
+  FULFILMENT_LABELS,
+  PAYMENT_STATUS_LABELS,
+} from "@/lib/labels";
+import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
+
+import {
+  DERIVED_ORDER_STATUSES,
+  FULFILMENT_TYPES,
+  PAYMENT_STATUSES,
+} from "../../../shared/domain";
+import { PaymentDialog } from "./payment-dialog";
+
+const features = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: {
+    alphanumeric: sortFn_alphanumeric,
+    basic: sortFn_basic,
+  },
+});
+
+const columnHelper = createColumnHelper<typeof features, OrderSummary>();
+const EMPTY_ORDERS: OrderSummary[] = [];
+
+const INITIAL_FILTERS: OrderListFilters = {
+  seasonId: "",
+  dueFrom: "",
+  dueTo: "",
+  status: "",
+  paymentStatus: "",
+  fulfilment: "",
+  egglessOnly: false,
+  search: "",
+};
+
+const hasActiveFilters = (filters: OrderListFilters): boolean =>
+  filters.seasonId.length > 0 ||
+  filters.dueFrom.length > 0 ||
+  filters.dueTo.length > 0 ||
+  filters.status.length > 0 ||
+  filters.paymentStatus.length > 0 ||
+  filters.fulfilment.length > 0 ||
+  filters.egglessOnly ||
+  filters.search.trim().length > 0;
+
+const buildOrdersQueryParams = (filters: OrderListFilters) => {
+  const query: Record<string, string> = {};
+
+  if (filters.seasonId.length > 0) {
+    query.seasonId = filters.seasonId;
+  }
+
+  if (filters.dueFrom.length > 0) {
+    query.dueFrom = filters.dueFrom;
+  }
+
+  if (filters.dueTo.length > 0) {
+    query.dueTo = filters.dueTo;
+  }
+
+  if (filters.status.length > 0) {
+    query.status = filters.status;
+  }
+
+  if (filters.paymentStatus.length > 0) {
+    query.paymentStatus = filters.paymentStatus;
+  }
+
+  if (filters.fulfilment.length > 0) {
+    query.fulfilment = filters.fulfilment;
+  }
+
+  if (filters.egglessOnly) {
+    query.egglessOnly = "true";
+  }
+
+  if (filters.search.trim().length > 0) {
+    query.search = filters.search.trim();
+  }
+
+  return query;
+};
+
+const SortIndicator = ({
+  direction,
+}: {
+  direction: false | "asc" | "desc";
+}) => {
+  if (direction === "asc") {
+    return <ArrowUpIcon className="size-3.5" />;
+  }
+
+  if (direction === "desc") {
+    return <ArrowDownIcon className="size-3.5" />;
+  }
+
+  return <ArrowUpDownIcon className="text-muted-foreground/60 size-3.5" />;
+};
+
+interface OrderRowActionsProps {
+  order: OrderSummary;
+  onAddPayment: (order: OrderSummary) => void;
+  onToggleCancel: (order: OrderSummary) => void;
+  isBusy: boolean;
+}
+
+const OrderRowActions = ({
+  order,
+  onAddPayment,
+  onToggleCancel,
+  isBusy,
+}: OrderRowActionsProps) => (
+  <div className="flex items-center gap-1">
+    <Button asChild size="icon" variant="ghost" title="Open order">
+      <Link to={`/orders/${order.id}`} aria-label={`Open ${order.orderNo}`}>
+        <EyeIcon className="size-4" />
+      </Link>
+    </Button>
+    <Button asChild size="icon" variant="ghost" title="Edit order">
+      <Link
+        to={`/orders/${order.id}/edit`}
+        aria-label={`Edit ${order.orderNo}`}
+      >
+        <PencilIcon className="size-4" />
+      </Link>
+    </Button>
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      title="Add payment"
+      aria-label={`Add payment to ${order.orderNo}`}
+      onClick={() => {
+        onAddPayment(order);
+      }}
+    >
+      <IndianRupeeIcon className="size-4" />
+    </Button>
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      disabled={isBusy}
+      title={order.status === "cancelled" ? "Restore order" : "Cancel order"}
+      aria-label={
+        order.status === "cancelled"
+          ? `Restore ${order.orderNo}`
+          : `Cancel ${order.orderNo}`
+      }
+      onClick={() => {
+        onToggleCancel(order);
+      }}
+    >
+      {order.status === "cancelled" ? (
+        <RotateCcwIcon className="size-4" />
+      ) : (
+        <BanIcon className="size-4" />
+      )}
+    </Button>
+  </div>
+);
+
+const SORT_COLUMN_LABELS = new Map<string, string>([
+  ["orderNo", "Order no"],
+  ["customer", "Customer"],
+  ["phone", "Phone"],
+  ["dueOn", "Due"],
+  ["itemsSummary", "Items"],
+  ["total", "Total"],
+  ["paid", "Paid"],
+  ["balance", "Balance"],
+  ["paymentStatus", "Payment"],
+  ["derivedStatus", "Status"],
+  ["fulfilment", "Fulfilment"],
+  ["eggless", "Eggless"],
+]);
+
+const buildOrderColumns = (
+  onAddPayment: (order: OrderSummary) => void,
+  onToggleCancel: (order: OrderSummary) => void,
+  isBusy: boolean
+) =>
+  columnHelper.columns([
+    columnHelper.accessor("orderNo", {
+      header: "Order no",
+      cell: (info) => (
+        <Link
+          to={`/orders/${info.row.original.id}`}
+          className="text-primary font-mono text-xs font-semibold hover:underline"
+        >
+          {info.getValue()}
+        </Link>
+      ),
+    }),
+    columnHelper.accessor((row) => row.customer.name, {
+      id: "customer",
+      header: "Customer",
+      cell: (info) => (
+        <Link
+          to={`/customers/${info.row.original.customerId}`}
+          className="font-medium hover:underline"
+        >
+          {info.getValue()}
+        </Link>
+      ),
+    }),
+    columnHelper.accessor((row) => row.customer.phone ?? "", {
+      id: "phone",
+      header: "Phone",
+      cell: (info) => (
+        <span className="text-muted-foreground font-mono text-xs">
+          {info.getValue() || "—"}
+        </span>
+      ),
+    }),
+    columnHelper.accessor(
+      (row) => `${row.dueOn} ${row.dueTime ?? ""} ${row.dueSlot ?? ""}`,
+      {
+        id: "dueOn",
+        header: "Due",
+        cell: (info) => {
+          const row = info.row.original;
+
+          return (
+            <span className="text-xs whitespace-nowrap">
+              {formatDueSchedule(row.dueOn, row.dueTime, row.dueSlot)}
+            </span>
+          );
+        },
+      }
+    ),
+    columnHelper.accessor("itemsSummary", {
+      header: "Items",
+      cell: (info) => (
+        <span
+          className="line-clamp-2 max-w-[220px] text-xs"
+          title={info.getValue()}
+        >
+          {info.getValue()}
+        </span>
+      ),
+    }),
+    columnHelper.accessor((row) => row.money.total, {
+      id: "total",
+      header: "Total",
+      cell: (info) => (
+        <span className="font-medium whitespace-nowrap">
+          {formatRupees(info.getValue())}
+        </span>
+      ),
+    }),
+    columnHelper.accessor((row) => row.money.paid, {
+      id: "paid",
+      header: "Paid",
+      cell: (info) => (
+        <span className="text-muted-foreground whitespace-nowrap">
+          {formatRupees(info.getValue())}
+        </span>
+      ),
+    }),
+    columnHelper.accessor((row) => row.money.balance, {
+      id: "balance",
+      header: "Balance",
+      cell: (info) => {
+        const { money } = info.row.original;
+
+        return (
+          <span className="font-medium whitespace-nowrap">
+            {money.isOverpaid
+              ? `Overpaid ${formatRupees(money.overpaidBy)}`
+              : formatRupees(money.balance)}
+          </span>
+        );
+      },
+    }),
+    columnHelper.accessor((row) => row.money.paymentStatus, {
+      id: "paymentStatus",
+      header: "Payment",
+      cell: (info) => (
+        <PaymentStatusBadge
+          status={info.getValue()}
+          isOverpaid={info.row.original.money.isOverpaid}
+        />
+      ),
+    }),
+    columnHelper.accessor("derivedStatus", {
+      header: "Status",
+      cell: (info) => <OrderStatusBadge status={info.getValue()} />,
+    }),
+    columnHelper.accessor("fulfilment", {
+      header: "Fulfilment",
+      cell: (info) => (
+        <span className="text-xs">{FULFILMENT_LABELS[info.getValue()]}</span>
+      ),
+    }),
+    columnHelper.accessor((row) => (row.hasEggless ? 1 : 0), {
+      id: "eggless",
+      header: "Eggless",
+      cell: (info) =>
+        info.row.original.hasEggless ? (
+          <EgglessBadge />
+        ) : (
+          <span className="text-muted-foreground text-xs">—</span>
+        ),
+    }),
+    columnHelper.display({
+      id: "actions",
+      header: "Actions",
+      enableSorting: false,
+      cell: (info) => (
+        <OrderRowActions
+          order={info.row.original}
+          onAddPayment={onAddPayment}
+          onToggleCancel={onToggleCancel}
+          isBusy={isBusy}
+        />
+      ),
+    }),
+  ]);
+
+export const OrdersPage = () => {
+  const queryClient = useQueryClient();
+  const [filters, setFilters] = useState<OrderListFilters>(INITIAL_FILTERS);
+
+  const [sorting, setSorting] = useState<SortingState>([
+    { id: "dueOn", desc: false },
+  ]);
+
+  const [paymentTarget, setPaymentTarget] = useState<OrderSummary | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const seasonsQuery = useQuery({
+    queryKey: menuQueryKeys.seasons,
+    queryFn: async () => {
+      const res = await api.api.seasons.$get();
+
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Could not load seasons"));
+      }
+
+      return await res.json();
+    },
+    select: (data) => data.seasons,
+  });
+
+  const ordersQuery = useQuery({
+    queryKey: orderQueryKeys.list(filters),
+    queryFn: async () => {
+      const res = await api.api.orders.$get({
+        query: buildOrdersQueryParams(filters),
+      });
+
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Could not load orders"));
+      }
+
+      const data = await res.json();
+
+      return data.orders;
+    },
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: async ({
+      orderId,
+      action,
+    }: {
+      orderId: number;
+      action: "cancel" | "restore";
+    }) => {
+      const res =
+        action === "cancel"
+          ? await api.api.orders[":id"].cancel.$post({
+              param: { id: String(orderId) },
+            })
+          : await api.api.orders[":id"].restore.$post({
+              param: { id: String(orderId) },
+            });
+
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Could not update order"));
+      }
+
+      return await res.json();
+    },
+    onSuccess: async () => {
+      setActionError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: customerQueryKeys.all }),
+      ]);
+    },
+    onError: (err) => {
+      setActionError(
+        err instanceof Error ? err.message : "Could not update order"
+      );
+    },
+  });
+
+  const { mutate: mutateStatus, isPending: isStatusPending } = statusMutation;
+  const ordersList = ordersQuery.data ?? EMPTY_ORDERS;
+
+  const columns = useMemo(
+    () =>
+      buildOrderColumns(
+        setPaymentTarget,
+        (order) => {
+          mutateStatus({
+            orderId: order.id,
+            action: order.status === "cancelled" ? "restore" : "cancel",
+          });
+        },
+        isStatusPending
+      ),
+    [isStatusPending, mutateStatus]
+  );
+
+  const table = useTable(
+    {
+      features,
+      data: ordersList,
+      columns,
+      state: { sorting },
+      onSortingChange: setSorting,
+    },
+    (state) => ({ sorting: state.sorting })
+  );
+
+  const summary = useMemo(() => {
+    let totalBilled = 0;
+    let totalPaid = 0;
+    let totalBalance = 0;
+
+    for (const order of ordersList) {
+      if (order.status !== "cancelled") {
+        totalBilled += order.money.total;
+        totalPaid += order.money.paid;
+        totalBalance += order.money.balance;
+      }
+    }
+
+    return { totalBilled, totalPaid, totalBalance };
+  }, [ordersList]);
+
+  const { rows } = table.getRowModel();
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Orders</h1>
+          <p className="text-muted-foreground text-sm">
+            Track orders, due dates, items, and payments.
+          </p>
+        </div>
+
+        <Button asChild>
+          <Link to="/orders/new">
+            <PlusIcon className="size-4" />
+            New order
+          </Link>
+        </Button>
+      </div>
+
+      <Card>
+        <CardContent className="space-y-3 py-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="orders-search" className="text-xs">
+                Search
+              </Label>
+              <div className="relative">
+                <SearchIcon className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" />
+                <Input
+                  id="orders-search"
+                  value={filters.search}
+                  onChange={(event) => {
+                    setFilters((prev) => ({
+                      ...prev,
+                      search: event.target.value,
+                    }));
+                  }}
+                  placeholder="Order no, customer, phone, item, notes..."
+                  className="pl-8"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="filter-season" className="text-xs">
+                Season
+              </Label>
+              <NativeSelect
+                id="filter-season"
+                value={filters.seasonId}
+                onChange={(event) => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    seasonId: event.target.value,
+                  }));
+                }}
+              >
+                <option value="">All seasons</option>
+                {(seasonsQuery.data ?? []).map((season) => (
+                  <option key={season.id} value={String(season.id)}>
+                    {season.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="filter-status" className="text-xs">
+                Order status
+              </Label>
+              <NativeSelect
+                id="filter-status"
+                value={filters.status}
+                onChange={(event) => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    status: event.target.value,
+                  }));
+                }}
+              >
+                <option value="">All statuses</option>
+                {DERIVED_ORDER_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {DERIVED_ORDER_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="space-y-1">
+              <Label htmlFor="filter-due-from" className="text-xs">
+                Due from
+              </Label>
+              <Input
+                id="filter-due-from"
+                type="date"
+                value={filters.dueFrom}
+                onChange={(event) => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    dueFrom: event.target.value,
+                  }));
+                }}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="filter-due-to" className="text-xs">
+                Due to
+              </Label>
+              <Input
+                id="filter-due-to"
+                type="date"
+                value={filters.dueTo}
+                onChange={(event) => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    dueTo: event.target.value,
+                  }));
+                }}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="filter-payment" className="text-xs">
+                Payment status
+              </Label>
+              <NativeSelect
+                id="filter-payment"
+                value={filters.paymentStatus}
+                onChange={(event) => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    paymentStatus: event.target.value,
+                  }));
+                }}
+              >
+                <option value="">All payments</option>
+                {PAYMENT_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {PAYMENT_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="filter-fulfilment" className="text-xs">
+                Fulfilment
+              </Label>
+              <NativeSelect
+                id="filter-fulfilment"
+                value={filters.fulfilment}
+                onChange={(event) => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    fulfilment: event.target.value,
+                  }));
+                }}
+              >
+                <option value="">Pickup &amp; delivery</option>
+                {FULFILMENT_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {FULFILMENT_LABELS[type]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+
+            <div className="flex items-end justify-between gap-2 pb-1">
+              <label
+                htmlFor="filter-eggless"
+                className="flex cursor-pointer items-center gap-2 text-sm"
+              >
+                <Checkbox
+                  id="filter-eggless"
+                  checked={filters.egglessOnly}
+                  onCheckedChange={(checked) => {
+                    setFilters((prev) => ({
+                      ...prev,
+                      egglessOnly: checked === true,
+                    }));
+                  }}
+                />
+                <span>Eggless only</span>
+              </label>
+
+              {hasActiveFilters(filters) ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setFilters(INITIAL_FILTERS);
+                  }}
+                >
+                  Clear
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <ErrorBanner message={actionError} />
+      {ordersQuery.isError ? (
+        <ErrorBanner
+          message={
+            ordersQuery.error instanceof Error
+              ? ordersQuery.error.message
+              : "Could not load orders"
+          }
+        />
+      ) : null}
+
+      <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <span>
+          <strong className="text-foreground">{ordersList.length}</strong>{" "}
+          {ordersList.length === 1 ? "order" : "orders"}
+        </span>
+        <span>
+          Billed:{" "}
+          <strong className="text-foreground">
+            {formatRupees(summary.totalBilled)}
+          </strong>
+        </span>
+        <span>
+          Paid:{" "}
+          <strong className="text-foreground">
+            {formatRupees(summary.totalPaid)}
+          </strong>
+        </span>
+        <span>
+          Balance:{" "}
+          <strong className="text-foreground">
+            {formatRupees(summary.totalBalance)}
+          </strong>
+        </span>
+      </div>
+
+      {ordersQuery.isLoading ? (
+        <p className="text-muted-foreground text-sm">Loading orders...</p>
+      ) : null}
+
+      {!ordersQuery.isLoading && ordersList.length === 0 ? (
+        <Card>
+          <CardContent className="py-10 text-center">
+            <p className="text-muted-foreground text-sm">
+              {hasActiveFilters(filters)
+                ? "No orders match the current filters."
+                : "No orders yet. Create your first order to get started."}
+            </p>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {rows.length > 0 ? (
+        <>
+          <div className="border-border hidden overflow-x-auto rounded-lg border md:block">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="bg-muted/50 border-border border-b text-xs">
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => {
+                      const canSort = header.column.getCanSort();
+
+                      return (
+                        <th
+                          key={header.id}
+                          className="px-3 py-2.5 font-medium whitespace-nowrap"
+                        >
+                          {canSort ? (
+                            <button
+                              type="button"
+                              aria-label={`Sort by ${header.column.id}`}
+                              className="hover:text-foreground inline-flex items-center gap-1"
+                              onClick={header.column.getToggleSortingHandler()}
+                            >
+                              <table.FlexRender header={header} />
+                              <SortIndicator
+                                direction={header.column.getIsSorted()}
+                              />
+                            </button>
+                          ) : (
+                            <table.FlexRender header={header} />
+                          )}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </thead>
+              <tbody className="divide-border divide-y">
+                {rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="hover:bg-muted/30 transition-colors"
+                  >
+                    {row.getAllCells().map((cell) => (
+                      <td key={cell.id} className="px-3 py-2.5 align-top">
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext()
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="space-y-3 md:hidden">
+            <div className="flex items-end gap-2">
+              <div className="flex-1 space-y-1">
+                <Label htmlFor="mobile-orders-sort" className="text-xs">
+                  Sort by
+                </Label>
+                <NativeSelect
+                  id="mobile-orders-sort"
+                  value={sorting[0]?.id ?? "dueOn"}
+                  onChange={(event) => {
+                    setSorting([
+                      {
+                        id: event.target.value,
+                        desc: sorting[0]?.desc ?? false,
+                      },
+                    ]);
+                  }}
+                >
+                  {table.getAllLeafColumns().flatMap((column) =>
+                    column.getCanSort()
+                      ? [
+                          <option key={column.id} value={column.id}>
+                            {SORT_COLUMN_LABELS.get(column.id) ?? column.id}
+                          </option>,
+                        ]
+                      : []
+                  )}
+                </NativeSelect>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const current = sorting[0] ?? { id: "dueOn", desc: false };
+                  setSorting([{ id: current.id, desc: !current.desc }]);
+                }}
+              >
+                {sorting[0]?.desc === true ? (
+                  <>
+                    <ArrowDownIcon className="size-3.5" />
+                    Desc
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpIcon className="size-3.5" />
+                    Asc
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {rows.map((row) => {
+              const order = row.original;
+
+              return (
+                <Card key={order.id}>
+                  <CardContent className="space-y-2.5 py-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            to={`/orders/${order.id}`}
+                            className="text-primary font-mono text-sm font-semibold hover:underline"
+                          >
+                            {order.orderNo}
+                          </Link>
+                          <OrderStatusBadge status={order.derivedStatus} />
+                          <PaymentStatusBadge
+                            status={order.money.paymentStatus}
+                            isOverpaid={order.money.isOverpaid}
+                          />
+                          {order.hasEggless ? <EgglessBadge /> : null}
+                        </div>
+                        <div className="font-medium">
+                          <Link
+                            to={`/customers/${order.customerId}`}
+                            className="hover:underline"
+                          >
+                            {order.customer.name}
+                          </Link>
+                          {order.customer.phone !== null &&
+                          order.customer.phone.length > 0 ? (
+                            <span className="text-muted-foreground ml-2 font-mono text-xs font-normal">
+                              {order.customer.phone}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="text-right text-sm">
+                        <div className="font-semibold">
+                          {formatRupees(order.money.total)}
+                        </div>
+                        <div className="text-muted-foreground text-xs">
+                          {order.money.isOverpaid
+                            ? `Overpaid ${formatRupees(order.money.overpaidBy)}`
+                            : `Bal ${formatRupees(order.money.balance)}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-muted-foreground text-xs">
+                      Due{" "}
+                      {formatDueSchedule(
+                        order.dueOn,
+                        order.dueTime,
+                        order.dueSlot
+                      )}{" "}
+                      · {FULFILMENT_LABELS[order.fulfilment]}
+                    </div>
+
+                    <div className="text-sm">{order.itemsSummary}</div>
+
+                    <div className="border-border flex items-center justify-between border-t pt-2">
+                      <span className="text-muted-foreground text-xs">
+                        Paid {formatRupees(order.money.paid)}
+                      </span>
+                      <OrderRowActions
+                        order={order}
+                        onAddPayment={setPaymentTarget}
+                        onToggleCancel={(target) => {
+                          mutateStatus({
+                            orderId: target.id,
+                            action:
+                              target.status === "cancelled"
+                                ? "restore"
+                                : "cancel",
+                          });
+                        }}
+                        isBusy={isStatusPending}
+                      />
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
+
+      {paymentTarget === null ? null : (
+        <PaymentDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setPaymentTarget(null);
+            }
+          }}
+          orderId={paymentTarget.id}
+          orderNo={paymentTarget.orderNo}
+          defaultBalance={paymentTarget.money.balance}
+          payment={null}
+        />
+      )}
+    </div>
+  );
+};

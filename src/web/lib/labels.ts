@@ -1,4 +1,10 @@
 import type {
+  DeliveryFeeMode,
+  DeliveryPartner,
+  DerivedOrderStatus,
+  FulfilmentType,
+  PaymentMethod,
+  PaymentStatus,
   ProductCategory,
   StockGroup,
   StockUnit,
@@ -28,4 +34,40 @@ export const STOCK_GROUP_LABELS: Record<StockGroup, string> = {
 export const STOCK_UNIT_LABELS: Record<StockUnit, string> = {
   g: "Grams (g)",
   pc: "Pieces (pc)",
+};
+
+export const DERIVED_ORDER_STATUS_LABELS: Record<DerivedOrderStatus, string> = {
+  confirmed: "Confirmed",
+  packed: "Packed",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  unpaid: "Unpaid",
+  partial: "Partial",
+  paid: "Paid",
+};
+
+export const FULFILMENT_LABELS: Record<FulfilmentType, string> = {
+  pickup: "Pickup",
+  delivery: "Delivery",
+};
+
+export const DELIVERY_PARTNER_LABELS: Record<DeliveryPartner, string> = {
+  wefast: "Wefast",
+  rapido: "Rapido",
+  other: "Other",
+};
+
+export const DELIVERY_FEE_MODE_LABELS: Record<DeliveryFeeMode, string> = {
+  on_bill: "Add to bill",
+  paid_to_rider: "Customer pays rider",
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "Cash",
+  upi: "UPI",
+  bank: "Bank transfer",
+  other: "Other",
 };

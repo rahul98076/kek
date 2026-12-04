@@ -4,17 +4,78 @@ const inrFormatter = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 0,
 });
 
-export const formatRupees = (amount: number): string =>
-  `Rs. ${inrFormatter.format(amount)}`;
+const kgFormatter = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
 
-export const formatQuantity = (quantity: number, unit: StockUnit): string =>
-  `${inrFormatter.format(quantity)} ${unit}`;
+const shortDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const ISO_DATE_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
+
+export const formatRupees = (amount: number): string =>
+  amount < 0
+    ? `-Rs. ${inrFormatter.format(Math.abs(amount))}`
+    : `Rs. ${inrFormatter.format(amount)}`;
+
+/**
+ * Formats weights and counts for display (DESIGN.md 6.1):
+ * grams of 1000 or more show as kg with up to 2 decimals.
+ */
+export const formatQuantity = (quantity: number, unit: StockUnit): string => {
+  if (unit === "g" && quantity >= 1000) {
+    return `${kgFormatter.format(quantity / 1000)} kg`;
+  }
+
+  return `${inrFormatter.format(quantity)} ${unit}`;
+};
 
 export const formatComponent = (
   quantity: number,
   unit: StockUnit,
   name: string
-): string => `${quantity} ${unit} ${name}`;
+): string => `${formatQuantity(quantity, unit)} ${name}`;
+
+export const formatShortDate = (isoDate: string): string => {
+  const match = ISO_DATE_RE.exec(isoDate);
+
+  if (match?.groups === undefined) {
+    return isoDate;
+  }
+
+  const date = new Date(
+    Date.UTC(
+      Number(match.groups.year),
+      Number(match.groups.month) - 1,
+      Number(match.groups.day)
+    )
+  );
+
+  return shortDateFormatter.format(date);
+};
+
+export const formatDueSchedule = (
+  dueOn: string,
+  dueTime: string | null,
+  dueSlot: string | null
+): string => {
+  const parts = [formatShortDate(dueOn)];
+
+  if (dueTime !== null && dueTime.length > 0) {
+    parts.push(dueTime);
+  }
+
+  if (dueSlot !== null && dueSlot.length > 0) {
+    parts.push(dueSlot);
+  }
+
+  return parts.join(" · ");
+};
 
 export const formatDateRange = (
   startsOn: string | null,

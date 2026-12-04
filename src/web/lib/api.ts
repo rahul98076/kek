@@ -8,24 +8,42 @@ export const api = hc<AppType>("/");
 
 const apiErrorSchema = z.object({
   error: z.string().min(1),
+  code: z.string().optional(),
 });
 
-export const readApiError = async (
+export interface ApiErrorDetails {
+  message: string;
+  code: string | null;
+}
+
+export const readApiErrorDetails = async (
   response: { text: () => Promise<string> },
   fallback = "Request failed"
-): Promise<string> => {
+): Promise<ApiErrorDetails> => {
   try {
     const raw = await response.text();
     const parsed = apiErrorSchema.safeParse(JSON.parse(raw));
 
     if (parsed.success) {
-      return parsed.data.error;
+      return {
+        message: parsed.data.error,
+        code: parsed.data.code ?? null,
+      };
     }
   } catch {
     // Response body is not JSON; fall through to fallback message.
   }
 
-  return fallback;
+  return { message: fallback, code: null };
+};
+
+export const readApiError = async (
+  response: { text: () => Promise<string> },
+  fallback = "Request failed"
+): Promise<string> => {
+  const details = await readApiErrorDetails(response, fallback);
+
+  return details.message;
 };
 
 type StockItemsResponse = InferResponseType<
@@ -37,6 +55,25 @@ type ProductsResponse = InferResponseType<typeof api.api.products.$get, 200>;
 
 type SeasonsResponse = InferResponseType<typeof api.api.seasons.$get, 200>;
 
+type CustomersResponse = InferResponseType<typeof api.api.customers.$get, 200>;
+
+type CustomerDetailResponse = InferResponseType<
+  (typeof api.api.customers)[":id"]["$get"],
+  200
+>;
+
+type OrdersResponse = InferResponseType<typeof api.api.orders.$get, 200>;
+
+type OrderDetailResponse = InferResponseType<
+  (typeof api.api.orders)[":id"]["$get"],
+  200
+>;
+
+type DuplicateCheckResponse = InferResponseType<
+  (typeof api.api.orders)["duplicate-check"]["$post"],
+  200
+>;
+
 export type StockItem = StockItemsResponse["stockItems"][number];
 
 export type ProductWithVariants = ProductsResponse["products"][number];
@@ -47,8 +84,45 @@ export type VariantComponent = VariantWithComponents["components"][number];
 
 export type SeasonWithVariants = SeasonsResponse["seasons"][number];
 
+export type CustomerListItem = CustomersResponse["customers"][number];
+
+export type CustomerDetailData = CustomerDetailResponse;
+
+export type OrderSummary = OrdersResponse["orders"][number];
+
+export type OrderDetail = OrderDetailResponse["order"];
+
+export type OrderLine = OrderDetail["lines"][number];
+
+export type OrderPayment = OrderDetail["payments"][number];
+
+export type DuplicateCheckMatch = DuplicateCheckResponse["matches"][number];
+
 export const menuQueryKeys = {
   stockItems: ["stock-items"] as const,
   products: ["products"] as const,
   seasons: ["seasons"] as const,
+};
+
+export const customerQueryKeys = {
+  all: ["customers"] as const,
+  list: (search: string) => ["customers", "list", search] as const,
+  detail: (id: number) => ["customers", "detail", id] as const,
+};
+
+export interface OrderListFilters {
+  seasonId: string;
+  dueFrom: string;
+  dueTo: string;
+  status: string;
+  paymentStatus: string;
+  fulfilment: string;
+  egglessOnly: boolean;
+  search: string;
+}
+
+export const orderQueryKeys = {
+  all: ["orders"] as const,
+  list: (filters: OrderListFilters) => ["orders", "list", filters] as const,
+  detail: (id: number) => ["orders", "detail", id] as const,
 };
