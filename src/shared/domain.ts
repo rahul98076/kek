@@ -31,6 +31,19 @@ export const ORDER_STATUSES = ["open", "completed", "cancelled"] as const;
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+export const DERIVED_ORDER_STATUSES = [
+  "confirmed",
+  "packed",
+  "completed",
+  "cancelled",
+] as const;
+
+export type DerivedOrderStatus = (typeof DERIVED_ORDER_STATUSES)[number];
+
+export const PAYMENT_STATUSES = ["unpaid", "partial", "paid"] as const;
+
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
 export const FULFILMENT_TYPES = ["pickup", "delivery"] as const;
 
 export type FulfilmentType = (typeof FULFILMENT_TYPES)[number];

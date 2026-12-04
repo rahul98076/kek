@@ -1,0 +1,177 @@
+import type { DerivedOrderStatus, OrderStatus } from "./domain";
+
+const NON_DIGITS_RE = /\D/gu;
+const PHONE_QUERY_RE = /^[\d\s+\-().]+$/u;
+const MULTI_SPACE_RE = /\s+/gu;
+const ISO_DATE_PARTS_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
+
+const kolkataDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/**
+ * Derives display order status from DB status and line `packed_at` timestamps (DESIGN.md 5.1).
+ */
+export const deriveOrderStatus = (
+  status: OrderStatus,
+  lines: readonly { packedAt: Date | number | string | null }[]
+): DerivedOrderStatus => {
+  if (status === "completed") {
+    return "completed";
+  }
+
+  if (status === "cancelled") {
+    return "cancelled";
+  }
+
+  if (lines.length > 0 && lines.every((line) => line.packedAt !== null)) {
+    return "packed";
+  }
+
+  return "confirmed";
+};
+
+/**
+ * Normalizes a phone number: digits only, then the last 10 digits (DESIGN.md 5.5).
+ * Returns null when no digits are present.
+ */
+export const normalizePhone = (
+  raw: string | null | undefined
+): string | null => {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+
+  const digits = raw.replaceAll(NON_DIGITS_RE, "");
+
+  if (digits.length === 0) {
+    return null;
+  }
+
+  return digits.length > 10 ? digits.slice(-10) : digits;
+};
+
+/**
+ * Extracts normalized search digits from phone-like queries
+ * (digits and standard phone formatting characters only).
+ * Returns null for non-phone queries such as "1 kg" or "1/2".
+ */
+export const extractPhoneSearchDigits = (raw: string): string | null => {
+  const trimmed = raw.trim();
+
+  if (trimmed.length === 0 || !PHONE_QUERY_RE.test(trimmed)) {
+    return null;
+  }
+
+  return normalizePhone(trimmed);
+};
+
+/**
+ * Normalizes a customer name for matching: trim, lowercase, collapse spaces (DESIGN.md 5.5).
+ */
+export const normalizeName = (raw: string): string =>
+  raw.trim().toLowerCase().replaceAll(MULTI_SPACE_RE, " ");
+
+/**
+ * Formats an order number as `<PREFIX>-<seq zero-padded to 3>` (e.g. `XMAS26-042`, `XMAS26-1000`).
+ */
+export const formatOrderNo = (prefix: string, seq: number): string =>
+  `${prefix}-${String(seq).padStart(3, "0")}`;
+
+/**
+ * Returns today's YYYY-MM-DD date in the Asia/Kolkata time zone (DESIGN.md 4.2).
+ */
+export const todayInKolkata = (now: Date = new Date()): string => {
+  const parts = kolkataDateFormatter.formatToParts(now);
+  const year = parts.find((part) => part.type === "year")?.value ?? "1970";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  const day = parts.find((part) => part.type === "day")?.value ?? "01";
+
+  return `${year}-${month}-${day}`;
+};
+
+/**
+ * Subtracts `days` calendar days from a YYYY-MM-DD date string.
+ */
+export const subtractDaysIso = (isoDate: string, days: number): string => {
+  const match = ISO_DATE_PARTS_RE.exec(isoDate);
+
+  if (match?.groups === undefined) {
+    return isoDate;
+  }
+
+  const year = Number(match.groups.year);
+  const month = Number(match.groups.month);
+  const day = Number(match.groups.day);
+  const date = new Date(Date.UTC(year, month - 1, day - days));
+
+  const outYear = String(date.getUTCFullYear()).padStart(4, "0");
+  const outMonth = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const outDay = String(date.getUTCDate()).padStart(2, "0");
+
+  return `${outYear}-${outMonth}-${outDay}`;
+};
+
+export interface VariantQuantityLine {
+  variantId: number | null;
+  quantity: number;
+}
+
+const buildVariantMultiset = (
+  lines: readonly VariantQuantityLine[]
+): Map<number, number> | null => {
+  if (lines.length === 0) {
+    return null;
+  }
+
+  const counts = new Map<number, number>();
+
+  for (const line of lines) {
+    if (line.variantId === null) {
+      return null;
+    }
+
+    counts.set(
+      line.variantId,
+      (counts.get(line.variantId) ?? 0) + line.quantity
+    );
+  }
+
+  return counts;
+};
+
+/**
+ * Returns true when both line lists contain only menu variants (at least one)
+ * and have the exact same variant multiset + quantities (DESIGN.md 5.5).
+ */
+export const hasSameVariantMultiset = (
+  linesA: readonly VariantQuantityLine[],
+  linesB: readonly VariantQuantityLine[]
+): boolean => {
+  const mapA = buildVariantMultiset(linesA);
+  const mapB = buildVariantMultiset(linesB);
+
+  if (mapA === null || mapB === null || mapA.size !== mapB.size) {
+    return false;
+  }
+
+  for (const [variantId, qty] of mapA) {
+    if (mapB.get(variantId) !== qty) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+export const formatVariantSnapshotName = (
+  productName: string,
+  variantLabel: string,
+  isEggless: boolean
+): string =>
+  isEggless
+    ? `${productName} (Eggless) ${variantLabel}`
+    : `${productName} ${variantLabel}`;
