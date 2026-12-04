@@ -8,6 +8,7 @@ import { createExportRoutes } from "./routes/exports";
 import { createProductRoutes, createVariantRoutes } from "./routes/menu";
 import { createOrderRoutes } from "./routes/orders";
 import { createPrepRoutes } from "./routes/prep";
+import { createReportsRoutes } from "./routes/reports";
 import { createSeasonRoutes } from "./routes/seasons";
 import { createSettingsRoutes } from "./routes/settings";
 import { createStockRoutes } from "./routes/stock";
@@ -98,6 +99,7 @@ export const createApp = (dbManager: DbManager) => {
     .route("/customers", createCustomerRoutes(getDb))
     .route("/orders", createOrderRoutes(getDb))
     .route("/prep", createPrepRoutes(getDb))
+    .route("/reports", createReportsRoutes(getDb))
     .route("/backups", createBackupRoutes(dbManager))
     .route("/exports", createExportRoutes(getDb))
     .route("/settings", createSettingsRoutes(getDb));

@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import type { DerivedOrderStatus } from "../../shared/domain";
 import { computeOrderMoney } from "../../shared/money";
@@ -33,6 +33,7 @@ export interface HydratedOrderComponent {
   stockItemName: string;
   stockItemUnit: "g" | "pc";
   stockItemIsEggless: boolean;
+  stockItemHasEgglessCounterpart: boolean;
   quantityPerUnit: number;
 }
 
@@ -229,27 +230,18 @@ export const hydrateOrdersByIds = (
     .orderBy(asc(orderLines.sortOrder), asc(orderLines.id))
     .all();
 
-  const lineIds = lineRows.map((line) => line.id);
-
-  const variantIds = [
-    ...new Set(
-      lineRows
-        .map((line) => line.variantId)
-        .filter((id): id is number => id !== null)
-    ),
-  ];
-
   const boxVariantRows =
-    variantIds.length === 0
+    lineRows.length === 0
       ? []
       : db
           .select({
             variantId: variants.id,
             category: products.category,
           })
-          .from(variants)
+          .from(orderLines)
+          .innerJoin(variants, eq(orderLines.variantId, variants.id))
           .innerJoin(products, eq(variants.productId, products.id))
-          .where(inArray(variants.id, variantIds))
+          .where(inArray(orderLines.orderId, orderIds))
           .all();
 
   const boxVariantIds = new Set(
@@ -259,7 +251,7 @@ export const hydrateOrdersByIds = (
   );
 
   const componentRows =
-    lineIds.length === 0
+    lineRows.length === 0
       ? []
       : db
           .select({
@@ -272,12 +264,38 @@ export const hydrateOrdersByIds = (
           })
           .from(orderLineComponents)
           .innerJoin(
+            orderLines,
+            eq(orderLineComponents.orderLineId, orderLines.id)
+          )
+          .innerJoin(
             stockItems,
             eq(orderLineComponents.stockItemId, stockItems.id)
           )
-          .where(inArray(orderLineComponents.orderLineId, lineIds))
+          .where(inArray(orderLines.orderId, orderIds))
           .orderBy(asc(stockItems.sortOrder), asc(stockItems.id))
           .all();
+
+  const counterpartLinks =
+    componentRows.length === 0
+      ? []
+      : db
+          .select({
+            id: stockItems.id,
+            egglessCounterpartId: stockItems.egglessCounterpartId,
+          })
+          .from(stockItems)
+          .where(isNotNull(stockItems.egglessCounterpartId))
+          .all();
+
+  const stockIdsWithCounterpart = new Set<number>();
+
+  for (const link of counterpartLinks) {
+    stockIdsWithCounterpart.add(link.id);
+
+    if (link.egglessCounterpartId !== null) {
+      stockIdsWithCounterpart.add(link.egglessCounterpartId);
+    }
+  }
 
   const componentsByLine = new Map<number, HydratedOrderComponent[]>();
 
@@ -288,6 +306,9 @@ export const hydrateOrdersByIds = (
       stockItemName: row.stockItemName,
       stockItemUnit: row.stockItemUnit,
       stockItemIsEggless: row.stockItemIsEggless,
+      stockItemHasEgglessCounterpart: stockIdsWithCounterpart.has(
+        row.stockItemId
+      ),
       quantityPerUnit: row.quantityPerUnit,
     });
     componentsByLine.set(row.orderLineId, list);
