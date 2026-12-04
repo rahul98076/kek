@@ -97,31 +97,33 @@ export const AppLayout = () => {
 
   return (
     <div className="bg-background text-foreground flex min-h-screen flex-col md:flex-row">
-      <header className="border-border bg-card sticky top-0 z-30 flex h-14 items-center justify-between border-b px-4 md:hidden print:hidden">
-        <div className="flex items-baseline gap-2">
-          <span className="text-lg font-semibold tracking-tight">kek</span>
-          <span className="text-muted-foreground text-xs">
-            Penny&apos;s Cakes
-          </span>
+      <header className="border-border bg-card sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] md:hidden print:hidden">
+        <div className="flex h-14 items-center justify-between px-4">
+          <div className="flex items-baseline gap-2">
+            <span className="text-lg font-semibold tracking-tight">kek</span>
+            <span className="text-muted-foreground text-xs">
+              Penny&apos;s Cakes
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"}
+            aria-expanded={mobileNavOpen}
+            onClick={() => {
+              setMobileNavOpen((open) => !open);
+            }}
+          >
+            {mobileNavOpen ? <XIcon /> : <MenuIcon />}
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"}
-          aria-expanded={mobileNavOpen}
-          onClick={() => {
-            setMobileNavOpen((open) => !open);
-          }}
-        >
-          {mobileNavOpen ? <XIcon /> : <MenuIcon />}
-        </Button>
       </header>
 
       {mobileNavOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="border-border bg-card border-b px-3 py-2 md:hidden print:hidden"
+          className="border-border bg-card border-b py-2 pr-[calc(0.75rem+env(safe-area-inset-right))] pl-[calc(0.75rem+env(safe-area-inset-left))] md:hidden print:hidden"
         >
           <ul className="grid grid-cols-2 gap-1">
             {NAV_ITEMS.map((item) => {
@@ -146,7 +148,7 @@ export const AppLayout = () => {
         </nav>
       )}
 
-      <aside className="border-border bg-sidebar hidden w-56 shrink-0 border-r md:flex md:flex-col print:hidden">
+      <aside className="border-border bg-sidebar hidden w-56 shrink-0 border-r pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:flex md:flex-col print:hidden">
         <div className="border-border flex h-14 flex-col justify-center border-b px-4">
           <span className="text-base font-semibold tracking-tight">kek</span>
           <span className="text-muted-foreground text-xs">
@@ -171,7 +173,7 @@ export const AppLayout = () => {
         </nav>
       </aside>
 
-      <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 md:py-6 print:p-0">
+      <main className="min-w-0 flex-1 pt-5 pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(1.25rem+env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))] sm:pr-[calc(1.5rem+env(safe-area-inset-right))] sm:pl-[calc(1.5rem+env(safe-area-inset-left))] md:pt-6 md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] print:p-0">
         <div className="mx-auto max-w-5xl print:max-w-none">
           {isRestoring && (
             <output
