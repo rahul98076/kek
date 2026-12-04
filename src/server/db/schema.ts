@@ -36,7 +36,6 @@ export const seasons = sqliteTable(
     nextOrderSeq: integer("next_order_seq").notNull().default(1),
     startsOn: text("starts_on"),
     endsOn: text("ends_on"),
-    orderCutoff: text("order_cutoff"),
     isActive: integer("is_active", { mode: "boolean" })
       .notNull()
       .default(false),

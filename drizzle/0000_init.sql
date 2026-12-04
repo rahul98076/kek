@@ -110,7 +110,6 @@ CREATE TABLE `seasons` (
 	`next_order_seq` integer DEFAULT 1 NOT NULL,
 	`starts_on` text,
 	`ends_on` text,
-	`order_cutoff` text,
 	`is_active` integer DEFAULT false NOT NULL,
 	CONSTRAINT "seasons_next_order_seq_positive" CHECK("seasons"."next_order_seq" >= 1)
 );

@@ -149,6 +149,13 @@ const STOCK: StockSeed[] = [
     refPrice: 1000,
     refQty: 500,
   },
+  {
+    name: "Plain Chocolates",
+    unit: "g",
+    group: "chocolate",
+    refPrice: 1500,
+    refQty: 1000,
+  },
   { name: "Nevries", unit: "pc", group: "pieces", refPrice: 500, refQty: 12 },
   {
     name: "Brownies (6 pc box)",
@@ -240,7 +247,6 @@ const single = (
   variants: [{ label, price, components }],
 });
 
-// Box chocolates default to a 50/50 split (DESIGN.md open question 1).
 const PRODUCTS: ProductSeed[] = [
   cakeProduct("Dark Fruit Rum Cake", 800, 1550, true),
   cakeProduct("Date & Walnut Cake", 800, 1550, true),
@@ -299,8 +305,7 @@ const PRODUCTS: ProductSeed[] = [
           Marzipan: 50,
           "Guava Cheese": 75,
           Jujubes: 75,
-          "Almond Rocks": 25,
-          "Rum n Raisin": 25,
+          "Plain Chocolates": 50,
           Nevries: 2,
         },
       },
@@ -312,8 +317,7 @@ const PRODUCTS: ProductSeed[] = [
           Marzipan: 100,
           "Guava Cheese": 200,
           Jujubes: 150,
-          "Almond Rocks": 50,
-          "Rum n Raisin": 50,
+          "Plain Chocolates": 100,
           Nevries: 4,
         },
       },
@@ -327,9 +331,8 @@ const PRODUCTS: ProductSeed[] = [
 const CHRISTMAS_2026 = {
   name: "Christmas 2026",
   orderPrefix: "XMAS26",
-  startsOn: "2026-11-15",
-  endsOn: "2026-12-31",
-  orderCutoff: "2026-12-05",
+  startsOn: "2026-12-01",
+  endsOn: "2027-01-31",
   isActive: true,
 };
 

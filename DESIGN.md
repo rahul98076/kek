@@ -60,14 +60,14 @@ The app separates **what customers buy** from **what the kitchen makes**.
 
 Examples:
 
-| Variant                   | Components                                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Marzipan 1/4 kg           | 250 g Marzipan                                                                                               |
-| Marzipan (Eggless) 1/2 kg | 500 g Marzipan (Eggless)                                                                                     |
-| Dark Fruit Rum Cake 1 kg  | 1 pc Dark Fruit Rum Cake 1 kg (square)                                                                       |
-| Nevries 1 dozen           | 12 pc Nevries                                                                                                |
-| Assorted Box — Small      | 150 g Box Dark Fruit Cake, 50 g Marzipan, 75 g Guava Cheese, 75 g Jujubes, 50 g Chocolates, 2 pc Nevries     |
-| Assorted Box — Large      | 300 g Box Dark Fruit Cake, 100 g Marzipan, 200 g Guava Cheese, 150 g Jujubes, 100 g Chocolates, 4 pc Nevries |
+| Variant                   | Components                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Marzipan 1/4 kg           | 250 g Marzipan                                                                                                     |
+| Marzipan (Eggless) 1/2 kg | 500 g Marzipan (Eggless)                                                                                           |
+| Dark Fruit Rum Cake 1 kg  | 1 pc Dark Fruit Rum Cake 1 kg (square)                                                                             |
+| Nevries 1 dozen           | 12 pc Nevries                                                                                                      |
+| Assorted Box — Small      | 150 g Box Dark Fruit Cake, 50 g Marzipan, 75 g Guava Cheese, 75 g Jujubes, 50 g Plain Chocolates, 2 pc Nevries     |
+| Assorted Box — Large      | 300 g Box Dark Fruit Cake, 100 g Marzipan, 200 g Guava Cheese, 150 g Jujubes, 100 g Plain Chocolates, 4 pc Nevries |
 
 The prep view, inventory, and packing all work from components.
 This makes plain items, assorted boxes, and custom boxes behave the same way.
@@ -87,7 +87,7 @@ This makes plain items, assorted boxes, and custom boxes behave the same way.
 | Cakes, 1 kg square          | Same six as above                                                                                      | pc           |
 | Box cake                    | Box Dark Fruit Cake, Box Dark Fruit Cake (Eggless)                                                     | g            |
 | Sweets                      | Marzipan, Marzipan (Eggless), Milkcream, Guava Cheese, Jujubes, Marshmallows                           | g            |
-| Chocolates                  | Almond Rocks, Rum n Raisin                                                                             | g            |
+| Chocolates                  | Almond Rocks, Rum n Raisin, Plain Chocolates (box-only)                                                | g            |
 | Pieces                      | Nevries                                                                                                | pc           |
 | Baked treats                | Brownies (6 pc box), Macarons (6 pc box)                                                               | pc (boxes)   |
 | Drinks                      | Black Raisin Wine 1 L                                                                                  | pc (bottles) |
@@ -98,7 +98,7 @@ Box cake is baked as its own batch, separate from the 1/2 kg and 1 kg retail cak
 ### 4.4 Tables
 
 **`seasons`**
-`id, name ("Christmas 2026"), order_prefix ("XMAS26"), next_order_seq, starts_on, ends_on, order_cutoff, is_active`
+`id, name ("Christmas 2026"), order_prefix ("XMAS26"), next_order_seq, starts_on, ends_on, is_active`
 
 **`products`**
 `id, name, category (cake | sweet | chocolate | baked | box | drink | other), notes, is_active`
@@ -278,7 +278,7 @@ No floating-point values are stored or summed.
 - **Discount:** Integer rupees, from 0 up to the subtotal, so the total is never negative. If a discount is typed as a percentage, the app converts it to rupees once at entry (round half up) and stores only the rupee amount.
 - **Delivery fee:** Integer rupees ≥ 0.
 - **Overpayment:** Balance can go below 0. The order then shows "Paid" with "Overpaid by Rs. X".
-- **Splitting grams across items** (for example, box chocolates split between Almond Rocks and Rum n Raisin): each item gets `floor(total ÷ n)` grams, and the leftover grams go 1 g each to items in their listed order. Example: 75 g split 2 ways → 38 g and 37 g. The parts always add up to the original total.
+- **Splitting grams across items** (for example, a custom box that splits a weight between Almond Rocks and Rum n Raisin): each item gets `floor(total ÷ n)` grams, and the leftover grams go 1 g each to items in their listed order. Example: 75 g split 2 ways → 38 g and 37 g. The parts always add up to the original total.
 - **Suggested custom box price:** Each stock item has an optional reference price (for example, Rs. 1,550 per 1000 g). The app multiplies all components first, divides once at the end, and rounds half up to the nearest rupee. The suggestion only fills the price field, which you can change.
 - **Display only:** Grams of 1000 or more can show as kg with up to 2 decimals (for example, `2.35 kg`). This formatting never feeds back into calculations.
 
@@ -502,7 +502,7 @@ The order below follows dependencies: each phase builds on the ones before it.
 
 ## 13. Open questions
 
-1. **Box chocolates:** Is the 50 g / 100 g of chocolate in boxes Almond Rocks, Rum n Raisin, or a mix? The default plan uses a 50/50 split with the rounding rule in 6.1. (On hold.)
+None.
 
 ## 14. Decisions
 
@@ -512,3 +512,8 @@ The order below follows dependencies: each phase builds on the ones before it.
 - **Order numbers:** Per season, for example `XMAS26-042`.
 - **Due time:** Optional exact time and optional free-text slot. Either, both, or neither.
 - **Discounts:** Supported per order, optional, blank by default.
+- **Eggless prices:** Eggless items cost the same as the regular ones.
+- **Box chocolates:** Assorted boxes use Plain Chocolates (50 g Small, 100 g Large). Plain Chocolates are box-only, with a reference price of Rs. 1,500 per kg for the custom box price hint.
+- **Season dates:** Christmas 2026 runs from 1 Dec 2026 to 31 Jan 2027. Dates only pick the default season, prep range, and report filter. They never block an order.
+- **Order cutoff:** Not tracked.
+- **Easter:** Planned after Christmas ends.

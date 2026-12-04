@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0019d1e0-eb0f-4972-b278-ea9098300aa9",
+  "id": "7c537741-3e51-4649-af15-cffc0769ae7b",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "customers": {
@@ -699,13 +699,6 @@
         },
         "ends_on": {
           "name": "ends_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "order_cutoff": {
-          "name": "order_cutoff",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
