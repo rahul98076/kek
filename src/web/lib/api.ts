@@ -3,8 +3,9 @@ import type { InferResponseType } from "hono/client";
 import { z } from "zod";
 
 import type { AppType } from "../../server/app";
+import { apiFetch } from "./maintenance";
 
-export const api = hc<AppType>("/");
+export const api = hc<AppType>("/", { fetch: apiFetch });
 
 const apiErrorSchema = z.object({
   error: z.string().min(1),
@@ -88,6 +89,13 @@ type DuplicateCheckResponse = InferResponseType<
 
 type PrepResponse = InferResponseType<typeof api.api.prep.$get, 200>;
 
+type BackupsListResponse = InferResponseType<typeof api.api.backups.$get, 200>;
+
+type BackupStatusResponse = InferResponseType<
+  typeof api.api.backups.status.$get,
+  200
+>;
+
 export type StockItem = StockItemsResponse["stockItems"][number];
 
 export type StockOnHandItem = StockOnHandResponse["items"][number];
@@ -123,6 +131,10 @@ export type PrepSummaryResponse = PrepResponse;
 export type PrepRowData = PrepResponse["rows"][number];
 
 export type PrepContributorData = PrepRowData["overdueContributors"][number];
+
+export type BackupItem = BackupsListResponse["backups"][number];
+
+export type BackupStatusData = BackupStatusResponse;
 
 export const menuQueryKeys = {
   stockItems: ["stock-items"] as const,
@@ -173,4 +185,10 @@ export const prepQueryKeys = {
   all: ["prep"] as const,
   table: (from: string | null, to: string | null) =>
     ["prep", "table", from ?? "default", to ?? "default"] as const,
+};
+
+export const backupQueryKeys = {
+  all: ["backups"] as const,
+  list: ["backups", "list"] as const,
+  status: ["backups", "status"] as const,
 };

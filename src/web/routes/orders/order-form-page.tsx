@@ -33,6 +33,7 @@ import {
   DELIVERY_PARTNER_LABELS,
   FULFILMENT_LABELS,
 } from "@/lib/labels";
+import { getCurrentDbGeneration, MaintenanceError } from "@/lib/maintenance";
 import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
 import {
@@ -568,9 +569,17 @@ const useOrderFormSubmit = ({
 }: UseOrderFormSubmitOptions) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const loadedGeneration = useMemo(() => getCurrentDbGeneration(), []);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (
+        loadedGeneration !== null &&
+        getCurrentDbGeneration() !== loadedGeneration
+      ) {
+        throw new MaintenanceError("generation_mismatch");
+      }
+
       const built = buildPayload();
 
       if (!built.ok) {
@@ -631,6 +640,10 @@ const useOrderFormSubmit = ({
       void navigate(`/orders/${savedId}`);
     },
     onError: (err) => {
+      if (err instanceof MaintenanceError) {
+        return;
+      }
+
       onCloseDuplicateDialog();
       onError(err instanceof Error ? err.message : "Could not save order");
     },
@@ -678,6 +691,13 @@ const useOrderFormSubmit = ({
       return data.matches;
     },
     onSuccess: (matches) => {
+      if (
+        loadedGeneration !== null &&
+        getCurrentDbGeneration() !== loadedGeneration
+      ) {
+        return;
+      }
+
       if (matches.length > 0) {
         onDuplicateMatches(matches);
 
@@ -687,6 +707,10 @@ const useOrderFormSubmit = ({
       saveMutation.mutate();
     },
     onError: (err) => {
+      if (err instanceof MaintenanceError) {
+        return;
+      }
+
       onError(err instanceof Error ? err.message : "Could not validate order");
     },
   });

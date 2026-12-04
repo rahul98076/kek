@@ -3,6 +3,7 @@ import {
   BarChart3Icon,
   CalendarIcon,
   ChefHatIcon,
+  Loader2Icon,
   MenuIcon,
   PackageIcon,
   SettingsIcon,
@@ -11,10 +12,16 @@ import {
   UtensilsCrossedIcon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router";
 
 import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
+import {
+  observeDbGeneration,
+  setMaintenanceMode,
+  useMaintenanceMode,
+} from "@/lib/maintenance";
 
 const NAV_ITEMS = [
   { to: "/orders", label: "Orders", icon: ShoppingBagIcon },
@@ -37,6 +44,56 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
 
 export const AppLayout = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const isRestoring = useMaintenanceMode();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const pollStatus = async (): Promise<void> => {
+      try {
+        const response = await api.api.backups.status.$get();
+
+        if (!response.ok || cancelled) {
+          return;
+        }
+
+        const data = await response.json();
+
+        if (cancelled) {
+          return;
+        }
+
+        setMaintenanceMode(data.state === "restoring");
+        observeDbGeneration(data.generation);
+      } catch {
+        // Retry on next interval tick while server is restarting or restoring.
+      }
+    };
+
+    const intervalMs = isRestoring ? 1000 : 30_000;
+
+    const intervalId = setInterval(() => {
+      if (isRestoring || document.visibilityState === "visible") {
+        void pollStatus();
+      }
+    }, intervalMs);
+
+    const handleVisibilityOrFocus = (): void => {
+      if (document.visibilityState === "visible") {
+        void pollStatus();
+      }
+    };
+
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
+  }, [isRestoring]);
 
   return (
     <div className="bg-background text-foreground flex min-h-screen flex-col md:flex-row">
@@ -116,6 +173,17 @@ export const AppLayout = () => {
 
       <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 md:py-6">
         <div className="mx-auto max-w-5xl">
+          {isRestoring && (
+            <output
+              aria-live="polite"
+              className="mb-4 flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-950 dark:text-amber-100"
+            >
+              <Loader2Icon className="size-4 shrink-0 animate-spin" />
+              <span>
+                Restoring backup… The page will reload automatically when done.
+              </span>
+            </output>
+          )}
           <Outlet />
         </div>
       </main>
