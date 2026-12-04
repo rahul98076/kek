@@ -14,7 +14,7 @@ if (seedMenu(db)) {
 }
 
 const server = new Hono()
-  .route("/", createApp())
+  .route("/", createApp(db))
   .use("*", serveStatic({ root: WEB_ROOT }))
   .get("*", serveStatic({ path: `${WEB_ROOT}/index.html` }));
 
