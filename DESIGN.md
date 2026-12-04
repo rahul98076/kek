@@ -23,28 +23,30 @@ Access is over the home LAN and optionally over Tailscale.
 
 ## 3. Tech stack
 
-| Area | Choice | Reason |
-| --- | --- | --- |
-| Runtime and package manager | Bun | Fast installs, runs TypeScript directly, built-in SQLite driver and test runner. |
-| Language | TypeScript (`strict`) | Type safety from database to UI. |
-| API server | Hono on Bun | Small, typed routes; serves the API and the built UI from one process. |
-| Database | SQLite via `bun:sqlite` | One file, no extra container, simple and reliable backups. |
-| ORM and migrations | Drizzle ORM + drizzle-kit | Typed schema, versioned SQL migrations. |
-| Validation | Zod | Shared schemas for forms and API payloads. |
-| UI | React + Vite | Mature ecosystem for tables, calendars, and forms. |
-| Routing and data | React Router + TanStack Query | Simple routing; cached server data with automatic refresh. |
-| Tables | TanStack Table | Sort, filter, and search on any column. |
-| Calendar | FullCalendar (React, MIT core) | Month, week, and day views. |
-| Styling and components | Tailwind CSS + shadcn/ui | Responsive layouts and print styles. |
-| Lint and format | Ultracite (Oxlint + Oxfmt backend) | Zero-config strict preset; writes agent rules to `AGENTS.md`. |
-| Extra lint rules | `dmmulroy/anti-slop` Oxlint plugin (vendored) | Rejects unsafe casts and low-evidence TypeScript patterns. |
-| Packaging | Docker + Docker Compose | One container, one data volume. |
-| Mobile | PWA (installable web app) | Home-screen icon and full-screen mode on phones. |
+| Area                        | Choice                                                | Reason                                                                           |
+| --------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Runtime and package manager | Bun                                                   | Fast installs, runs TypeScript directly, built-in SQLite driver and test runner. |
+| Language                    | TypeScript (`strict`)                                 | Type safety from database to UI.                                                 |
+| API server                  | Hono on Bun                                           | Small, typed routes; serves the API and the built UI from one process.           |
+| Database                    | SQLite via `bun:sqlite`                               | One file, no extra container, simple and reliable backups.                       |
+| ORM and migrations          | Drizzle ORM + drizzle-kit                             | Typed schema, versioned SQL migrations.                                          |
+| Validation                  | Zod                                                   | Shared schemas for forms and API payloads.                                       |
+| UI                          | React + Vite                                          | Mature ecosystem for tables, calendars, and forms.                               |
+| Routing and data            | React Router + TanStack Query                         | Simple routing; cached server data with automatic refresh.                       |
+| Tables                      | TanStack Table                                        | Sort, filter, and search on any column.                                          |
+| Calendar                    | FullCalendar (React, MIT core)                        | Month, week, and day views.                                                      |
+| Styling and components      | Tailwind CSS + shadcn/ui                              | Responsive layouts and print styles.                                             |
+| Lint and format             | Ultracite (Oxlint + Oxfmt backend)                    | Zero-config strict preset; writes agent rules to `AGENTS.md`.                    |
+| Extra lint rules            | anti-slop Oxlint rules (Ultracite `anti-slop` preset) | Rejects unsafe casts and low-evidence TypeScript patterns.                       |
+| Packaging                   | Docker + Docker Compose                               | One container, one data volume.                                                  |
+| Mobile                      | PWA (installable web app)                             | Home-screen icon and full-screen mode on phones.                                 |
 
 Tooling notes:
-- Pick the Oxlint backend in Ultracite so the anti-slop plugin merges into the same Oxlint config.
-- Install anti-slop with its agent skill (`npx skills add dmmulroy/anti-slop`, then run the `install-anti-slop` skill). It vendors the rule source into the repo.
-- Verify both tools against their current docs during setup, because their CLIs change often.
+
+- Ultracite uses the Oxlint backend, and its bundled `anti-slop` preset enables the anti-slop rules in `oxlint.config.ts`. No vendored plugin copy is needed.
+- Run `bun run check` to lint and check formatting, and `bun run fix` to auto-fix.
+- `oxfmt.config.ts` sets `proseWrap: "preserve"` so Markdown keeps one sentence per line.
+- **Version pins for old CPUs:** The home server CPU (Intel i3-2328M, Sandy Bridge) has no AVX2 or BMI2. `oxlint` 1.95+ crashes with `SIGILL` on such CPUs ([oxc#30164](https://github.com/oxc-project/oxc/issues/30164)). The project pins `oxlint@1.94.0`, `oxfmt@0.79.0`, and `ultracite@8.3.1` (the last Ultracite release whose rules exist in Oxlint 1.94). Lift the pins after the upstream fix ships.
 
 ## 4. Domain model
 
@@ -58,14 +60,14 @@ The app separates **what customers buy** from **what the kitchen makes**.
 
 Examples:
 
-| Variant | Components |
-| --- | --- |
-| Marzipan 1/4 kg | 250 g Marzipan |
-| Marzipan (Eggless) 1/2 kg | 500 g Marzipan (Eggless) |
-| Dark Fruit Rum Cake 1 kg | 1 pc Dark Fruit Rum Cake 1 kg (square) |
-| Nevries 1 dozen | 12 pc Nevries |
-| Assorted Box — Small | 150 g Box Dark Fruit Cake, 50 g Marzipan, 75 g Guava Cheese, 75 g Jujubes, 50 g Chocolates, 2 pc Nevries |
-| Assorted Box — Large | 300 g Box Dark Fruit Cake, 100 g Marzipan, 200 g Guava Cheese, 150 g Jujubes, 100 g Chocolates, 4 pc Nevries |
+| Variant                   | Components                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Marzipan 1/4 kg           | 250 g Marzipan                                                                                               |
+| Marzipan (Eggless) 1/2 kg | 500 g Marzipan (Eggless)                                                                                     |
+| Dark Fruit Rum Cake 1 kg  | 1 pc Dark Fruit Rum Cake 1 kg (square)                                                                       |
+| Nevries 1 dozen           | 12 pc Nevries                                                                                                |
+| Assorted Box — Small      | 150 g Box Dark Fruit Cake, 50 g Marzipan, 75 g Guava Cheese, 75 g Jujubes, 50 g Chocolates, 2 pc Nevries     |
+| Assorted Box — Large      | 300 g Box Dark Fruit Cake, 100 g Marzipan, 200 g Guava Cheese, 150 g Jujubes, 100 g Chocolates, 4 pc Nevries |
 
 The prep view, inventory, and packing all work from components.
 This makes plain items, assorted boxes, and custom boxes behave the same way.
@@ -79,16 +81,16 @@ This makes plain items, assorted boxes, and custom boxes behave the same way.
 
 ### 4.3 Seed stock items
 
-| Group | Stock item | Unit |
-| --- | --- | --- |
-| Cakes, 1/2 kg rectangle bar | Dark Fruit Rum, Dark Fruit Rum (Eggless), Date & Walnut, Date & Walnut (Eggless), Light Fruit, Coconut | pc |
-| Cakes, 1 kg square | Same six as above | pc |
-| Box cake | Box Dark Fruit Cake, Box Dark Fruit Cake (Eggless) | g |
-| Sweets | Marzipan, Marzipan (Eggless), Milkcream, Guava Cheese, Jujubes, Marshmallows | g |
-| Chocolates | Almond Rocks, Rum n Raisin | g |
-| Pieces | Nevries | pc |
-| Baked treats | Brownies (6 pc box), Macarons (6 pc box) | pc (boxes) |
-| Drinks | Black Raisin Wine 1 L | pc (bottles) |
+| Group                       | Stock item                                                                                             | Unit         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------ | ------------ |
+| Cakes, 1/2 kg rectangle bar | Dark Fruit Rum, Dark Fruit Rum (Eggless), Date & Walnut, Date & Walnut (Eggless), Light Fruit, Coconut | pc           |
+| Cakes, 1 kg square          | Same six as above                                                                                      | pc           |
+| Box cake                    | Box Dark Fruit Cake, Box Dark Fruit Cake (Eggless)                                                     | g            |
+| Sweets                      | Marzipan, Marzipan (Eggless), Milkcream, Guava Cheese, Jujubes, Marshmallows                           | g            |
+| Chocolates                  | Almond Rocks, Rum n Raisin                                                                             | g            |
+| Pieces                      | Nevries                                                                                                | pc           |
+| Baked treats                | Brownies (6 pc box), Macarons (6 pc box)                                                               | pc (boxes)   |
+| Drinks                      | Black Raisin Wine 1 L                                                                                  | pc (bottles) |
 
 Assorted boxes contain no Milkcream.
 Box cake is baked as its own batch, separate from the 1/2 kg and 1 kg retail cakes.
@@ -176,25 +178,27 @@ cancelled                                            → Cancelled
 
 Because `Packed` is derived, the order status can never disagree with line-level `packed_at`.
 
-| Action | Allowed from | Result |
-| --- | --- | --- |
-| Pack line / pack all | Confirmed, Packed | Sets `packed_at`, writes `pack` movements. Shows Packed when the last line is packed. |
-| Unpack line | Confirmed, Packed | Clears `packed_at`, writes `unpack` movements. Shows Confirmed again. |
-| Edit a packed line | Confirmed, Packed | Unpacks the line, applies the edit, leaves it unpacked. Order shows Confirmed. |
-| Add a line | Confirmed, Packed | New line is unpacked. Order shows Confirmed. |
-| Remove a line | Confirmed, Packed | Unpacks it first if packed, then deletes it. Status is derived from the remaining lines. An order needs at least one line. |
-| Mark completed | Confirmed, Packed | Sets `status = completed`. Completing an order with unpacked lines asks for confirmation and packs them first, so stock stays correct. |
-| Reopen | Completed | Sets `status = open`. Line `packed_at` values stay. |
-| Cancel | Confirmed, Packed, Completed | Sets `status = cancelled`. Asks whether to return packed stock (writes `restock_cancel` movements). |
-| Restore | Cancelled | Sets `status = open`. Lines whose stock was returned are unpacked. |
+| Action               | Allowed from                 | Result                                                                                                                                 |
+| -------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Pack line / pack all | Confirmed, Packed            | Sets `packed_at`, writes `pack` movements. Shows Packed when the last line is packed.                                                  |
+| Unpack line          | Confirmed, Packed            | Clears `packed_at`, writes `unpack` movements. Shows Confirmed again.                                                                  |
+| Edit a packed line   | Confirmed, Packed            | Unpacks the line, applies the edit, leaves it unpacked. Order shows Confirmed.                                                         |
+| Add a line           | Confirmed, Packed            | New line is unpacked. Order shows Confirmed.                                                                                           |
+| Remove a line        | Confirmed, Packed            | Unpacks it first if packed, then deletes it. Status is derived from the remaining lines. An order needs at least one line.             |
+| Mark completed       | Confirmed, Packed            | Sets `status = completed`. Completing an order with unpacked lines asks for confirmation and packs them first, so stock stays correct. |
+| Reopen               | Completed                    | Sets `status = open`. Line `packed_at` values stay.                                                                                    |
+| Cancel               | Confirmed, Packed, Completed | Sets `status = cancelled`. Asks whether to return packed stock (writes `restock_cancel` movements).                                    |
+| Restore              | Cancelled                    | Sets `status = open`. Lines whose stock was returned are unpacked.                                                                     |
 
 Edit locks:
+
 - **Completed:** Items, quantities, and box contents are locked, because the goods have left the house. Prices, payments, fees, discount, notes, and remarks stay editable. To change items, reopen the order first.
 - **Cancelled:** Only notes, remarks, and payments (for refunds) are editable. To change anything else, restore the order first.
 
 Every status change and the related stock movements run in one database transaction.
 
 Payment status is derived, never typed in:
+
 - `Unpaid` when paid = 0.
 - `Partial` when 0 < paid < total.
 - `Paid` when paid ≥ total.
@@ -206,6 +210,7 @@ Payment status is derived, never typed in:
 3. **Picked up / Delivered:** You mark the order completed. Stock does not change at this step.
 
 Rules:
+
 - Packing is allowed even when stock would go negative, but the app shows a warning. Real kitchens sometimes pack before logging the batch.
 - Unpacking a line adds its components back with `unpack` movements.
 - Cancelling a packed order asks: "Return packed items to stock?"
@@ -228,12 +233,14 @@ Rules:
 ### 5.5 Duplicate check
 
 Before saving a new order, the app looks for non-cancelled orders where:
+
 - The same customer (matched by phone, or by name when no phone) has an order due on the same date, or
 - The same customer placed an order with the same items in the last 3 days.
 
 If it finds a match, it shows the existing order with three choices: open the existing order, save as a separate order, or go back.
 
 Scope and rules:
+
 - The check is a **warning only**. It never blocks a save. Repeat customers with several orders on one day save in one extra tap, and each order gets its own number.
 - The check runs on create, and on edit only when the customer or due date changes.
 - **Phone match:** Digits only, then the last 10 digits (strips `+91`, `0`, spaces, and dashes).
@@ -413,12 +420,14 @@ PRAGMA synchronous = FULL;     -- no lost orders after a power cut
 `synchronous = FULL` is slower than `NORMAL`, but this app writes only a few times per minute, and losing a saved order after a power cut is not acceptable.
 
 **Write rules:**
+
 - Every multi-step write runs inside one `BEGIN IMMEDIATE` transaction. Examples: saving an order with its lines, components, and stock movements; packing; converting; cancelling.
 - Code inside a transaction never uses `await`. This keeps another request from running in the middle of a transaction.
 - Backup and restore share one maintenance lock. A scheduled backup skips its turn while a restore runs, and a restore waits for a running backup to finish.
 - After each backup, the server runs `PRAGMA wal_checkpoint(TRUNCATE)` to keep the WAL file small.
 
 **Restore lock:**
+
 1. Set the server state to `restoring`.
 2. Middleware answers every API request with `503` and `{ "code": "maintenance" }`, except `/api/health` and the restore status endpoint.
 3. Wait until the in-flight request counter reaches 0. Give up after 10 s and cancel the restore.
@@ -428,6 +437,7 @@ PRAGMA synchronous = FULL;     -- no lost orders after a power cut
 7. Set the state back to `ready`.
 
 **Client behavior:**
+
 - Every API response includes an `X-DB-Generation` header.
 - On a `503 maintenance` response, the app shows a "Restoring backup" banner and retries with backoff. It does not show an error.
 - When the generation number changes, the app clears every cached query and reloads.
@@ -443,7 +453,8 @@ PRAGMA synchronous = FULL;     -- no lost orders after a power cut
 kek/
 ├── src/
 │   ├── server/
-│   │   ├── index.ts          # Hono app, static files, scheduler
+│   │   ├── index.ts          # Entry: open DB, seed, static files, scheduler
+│   │   ├── app.ts            # Hono API routes (AppType for the typed client)
 │   │   ├── db/               # Drizzle schema, client, migrations, seed
 │   │   ├── routes/           # orders, customers, menu, stock, prep, reports, backups
 │   │   └── services/         # pricing, stock ledger, prep math, duplicates, backups
@@ -456,7 +467,8 @@ kek/
 ├── drizzle/                  # Generated SQL migrations
 ├── Dockerfile
 ├── docker-compose.yml
-├── .oxlintrc.json, .oxfmtrc  # From Ultracite + anti-slop
+├── oxlint.config.ts          # From Ultracite, with the anti-slop preset
+├── oxfmt.config.ts           # From Ultracite, Markdown line breaks preserved
 ├── AGENTS.md                 # Generated by Ultracite, project rules for agents
 ├── package.json
 └── tsconfig.json
