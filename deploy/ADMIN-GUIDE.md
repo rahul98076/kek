@@ -1,6 +1,7 @@
 # Admin guide
 
-This guide covers admin tasks for kek: menu setup, business settings, backups, and server maintenance on `servo1`.
+This guide covers day-to-day admin tasks for kek: menu setup, business settings, backups, and server maintenance on `servo1`.
+For fresh installs, server migrations, and disaster recovery, see the [Rebuild and migration runbook](../docs/REBUILD-AND-MIGRATION.md).
 For everyday order and kitchen tasks, see [Mom's User Guide](../docs/USER-GUIDE.md).
 
 ## Menu, prices, boxes, and seasons

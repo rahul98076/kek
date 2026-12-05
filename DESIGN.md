@@ -466,8 +466,15 @@ kek/
 │       ├── routes/           # orders, calendar, prep, inventory, menu, customers, reports, settings
 │       ├── components/
 │       └── lib/              # API client, formatters
+├── docs/
+│   ├── USER-GUIDE.md         # Everyday guide (shared source for /help and PDF)
+│   ├── REBUILD-AND-MIGRATION.md  # Rebuild, migration, and disaster recovery runbook
+│   └── user-guide/           # Screenshots and printable PDF
 ├── drizzle/                  # Generated SQL migrations
-├── deploy/windows/           # Backup pull script and setup notes for the Windows PC
+├── deploy/
+│   ├── ADMIN-GUIDE.md        # Admin and server operations guide
+│   └── windows/              # Backup pull script and setup notes for the Windows PC
+├── README.md                 # Project overview and documentation wiki index
 ├── Dockerfile
 ├── docker-compose.yml
 ├── oxlint.config.ts          # From Ultracite, with the anti-slop preset
