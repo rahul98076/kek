@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import {
   BarChart3Icon,
+  BookOpenIcon,
   CalendarIcon,
   ChefHatIcon,
   Loader2Icon,
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { to: "/customers", label: "Customers", icon: UsersIcon },
   { to: "/reports", label: "Reports", icon: BarChart3Icon },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
+  { to: "/help", label: "Help", icon: BookOpenIcon },
 ] as const;
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>

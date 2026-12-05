@@ -10,6 +10,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "src/web"),
+      "@docs": path.resolve(import.meta.dirname, "docs"),
     },
   },
   build: {
@@ -17,6 +18,9 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
+    fs: {
+      allow: [path.resolve(import.meta.dirname)],
+    },
     proxy: {
       "/api": {
         target: "http://localhost:3000",

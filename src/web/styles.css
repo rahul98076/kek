@@ -186,4 +186,22 @@
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  .kek-guide-section + .kek-guide-section {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .kek-guide-figure,
+  .kek-guide-callout,
+  .kek-guide-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .kek-guide-figure img {
+    max-height: 112mm;
+    width: auto;
+    max-width: 100%;
+  }
 }

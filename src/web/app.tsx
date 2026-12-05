@@ -7,6 +7,7 @@ import { MaintenanceError, onDbGenerationChange } from "@/lib/maintenance";
 import { CalendarPage } from "@/routes/calendar/calendar-page";
 import { CustomerDetailPage } from "@/routes/customers/customer-detail-page";
 import { CustomersPage } from "@/routes/customers/customers-page";
+import { HelpPage } from "@/routes/help/help-page";
 import { InventoryPage } from "@/routes/inventory/inventory-page";
 import { MenuPage } from "@/routes/menu/menu-page";
 import { OrderDetailPage } from "@/routes/orders/order-detail-page";
@@ -70,6 +71,7 @@ export const App = () => {
             <Route path="customers/:id" element={<CustomerDetailPage />} />
             <Route path="reports" element={<ReportsPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="help" element={<HelpPage />} />
             <Route path="*" element={<Navigate to="/orders" replace />} />
           </Route>
         </Routes>

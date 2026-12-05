@@ -15,7 +15,8 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/web/*"]
+      "@/*": ["./src/web/*"],
+      "@docs/*": ["./docs/*"]
     }
   },
   "include": ["src", "vite.config.ts", "drizzle.config.ts"]
