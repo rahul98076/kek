@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#faf7f2" />
+    <meta name="theme-color" content="#f5f9f6" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -14,7 +14,6 @@
     <script>
       (() => {
         let pref = "system";
-        let palette = "cocoa";
         try {
           const storedPref = localStorage.getItem("kek-theme");
           if (
@@ -24,12 +23,8 @@
           ) {
             pref = storedPref;
           }
-          const storedPalette = localStorage.getItem("kek-palette");
-          if (storedPalette === "cocoa" || storedPalette === "sage") {
-            palette = storedPalette;
-          }
         } catch {
-          // Default to system cocoa when storage access is blocked.
+          // Default to system when storage access is blocked.
         }
         const isDark =
           pref === "dark" ||
@@ -37,14 +32,9 @@
             window.matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.classList.toggle("dark", isDark);
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
-        if (palette === "sage") {
-          document.documentElement.dataset.palette = "sage";
-        }
         const meta = document.querySelector('meta[name="theme-color"]');
         if (meta) {
-          const lightColor = palette === "sage" ? "#f5f9f6" : "#faf7f2";
-          const darkColor = palette === "sage" ? "#212924" : "#2b2420";
-          meta.setAttribute("content", isDark ? darkColor : lightColor);
+          meta.setAttribute("content", isDark ? "#212924" : "#f5f9f6");
         }
       })();
     </script>

@@ -11,7 +11,6 @@ This guide explains how to use kek on your phone and computer for everyday order
 ![Mobile navigation menu](user-guide/images/02-mobile-menu.png)
 
 At the bottom of the menu, you can switch between **Light / Dark / System** modes.
-You can also choose between the **Cocoa / Sage** color themes.
 
 ### Add kek to your Home Screen
 
