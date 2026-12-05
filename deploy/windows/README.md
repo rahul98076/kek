@@ -29,13 +29,12 @@ It catches up whenever it runs.
 
 ## Setup
 
-1. Create the folder and copy the script into it:
+1. Create the folder and download the script into it:
 
    ```powershell
    New-Item -ItemType Directory -Force C:\kek-backups
+   Invoke-WebRequest https://raw.githubusercontent.com/rahul98076/kek/main/deploy/windows/pull-kek-backups.ps1 -OutFile C:\kek-backups\pull-kek-backups.ps1
    ```
-
-   Copy `pull-kek-backups.ps1` to `C:\kek-backups\`.
 
 2. Check that SSH works without a prompt:
 
