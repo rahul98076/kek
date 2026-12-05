@@ -669,7 +669,7 @@ export const SettingsPage = () => {
               </code>{" "}
               into{" "}
               <code className="bg-muted rounded px-1 py-0.5 text-xs">
-                C:\kek-backups
+                D:\kek-backups
               </code>{" "}
               (setup in{" "}
               <code className="bg-muted rounded px-1 py-0.5 text-xs">

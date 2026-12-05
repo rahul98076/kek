@@ -5,7 +5,7 @@
 param(
   [string]$Server = "rahul@servo1",
   [string]$RemoteDir = "/home/rahul/projects/kek/data/backups",
-  [string]$LocalDir = "C:\kek-backups",
+  [string]$LocalDir = "D:\kek-backups",
   [int]$WarnAfterDays = 3
 )
 

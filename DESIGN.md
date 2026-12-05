@@ -485,7 +485,7 @@ The web client calls the API through Hono's typed RPC client, so route changes b
 - **docker-compose.yml:** One `kek` service, port `3000`, volume `./data:/data`, `restart: unless-stopped`, health check on `/api/health`.
 - **Migrations:** Run automatically at container start.
 - **Tailscale:** Run Tailscale on the host. `sudo tailscale serve --bg 3000` publishes the app at `https://servo1.<tailnet>.ts.net/` on the tailnet. Every device that uses kek runs Tailscale.
-- **Off-server copy:** The Windows PC `fox2` pulls new backups daily over Tailscale SSH with `deploy/windows/pull-kek-backups.ps1` into `C:\kek-backups` and keeps every copy. Setup is in `deploy/windows/README.md`.
+- **Off-server copy:** The Windows PC `fox2` pulls new backups daily over Tailscale SSH with `deploy/windows/pull-kek-backups.ps1` into `D:\kek-backups` and keeps every copy. Setup is in `deploy/windows/README.md`.
 - **Start and update:** `docker compose up -d --build` from the repo directory. Docker starts at boot, and the container restarts unless stopped.
 - **PWA note:** Phones install PWAs only over HTTPS. The Tailscale HTTPS address works for install. Plain `http://` LAN access still works in the browser without install.
 - **Security note:** There is no login, so never forward the port to the public internet.

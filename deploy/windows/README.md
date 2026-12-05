@@ -7,11 +7,11 @@ It catches up whenever it runs.
 ## What the script does
 
 - Lists `kek-*.db` files in `/home/rahul/projects/kek/data/backups` on `rahul@servo1` over SSH.
-- Copies only files this PC does not have yet, into `C:\kek-backups`.
+- Copies only files this PC does not have yet, into `D:\kek-backups`.
 - Downloads to `<name>.part` first, checks the size, then renames, so a broken copy never looks finished.
 - Skips half-written `*.db.tmp` files.
 - Keeps every copy. Each backup is a few MB.
-- Writes `C:\kek-backups\pull.log`.
+- Writes `D:\kek-backups\pull.log`.
 - Shows a warning box when the newest copy on this PC is more than 3 days old.
 
 ## Requirements
@@ -32,8 +32,8 @@ It catches up whenever it runs.
 1. Create the folder and download the script into it:
 
    ```powershell
-   New-Item -ItemType Directory -Force C:\kek-backups
-   Invoke-WebRequest https://raw.githubusercontent.com/rahul98076/kek/main/deploy/windows/pull-kek-backups.ps1 -OutFile C:\kek-backups\pull-kek-backups.ps1
+   New-Item -ItemType Directory -Force D:\kek-backups
+   Invoke-WebRequest https://raw.githubusercontent.com/rahul98076/kek/main/deploy/windows/pull-kek-backups.ps1 -OutFile D:\kek-backups\pull-kek-backups.ps1
    ```
 
 2. Check that SSH works without a prompt:
@@ -48,16 +48,16 @@ It catches up whenever it runs.
 3. Run the script once by hand:
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File C:\kek-backups\pull-kek-backups.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File D:\kek-backups\pull-kek-backups.ps1
    ```
 
-   It prints `OK: ... new copied.` and the backups appear in `C:\kek-backups`.
+   It prints `OK: ... new copied.` and the backups appear in `D:\kek-backups`.
 
 4. Schedule it daily at 10:00 and two minutes after you log in.
    Missed runs start as soon as the PC is on.
 
    ```powershell
-   $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\kek-backups\pull-kek-backups.ps1"'
+   $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\kek-backups\pull-kek-backups.ps1"'
    $daily = New-ScheduledTaskTrigger -Daily -At 10:00
    $logon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
    $logon.Delay = "PT2M"
@@ -69,12 +69,12 @@ It catches up whenever it runs.
 
    ```powershell
    Start-ScheduledTask -TaskName "kek backup pull"
-   Get-Content C:\kek-backups\pull.log -Tail 5
+   Get-Content D:\kek-backups\pull.log -Tail 5
    ```
 
 ## Restore from a Windows copy
 
-Open kek, go to **Settings**, find **Restore from uploaded file**, and upload a `.db` file from `C:\kek-backups`.
+Open kek, go to **Settings**, find **Restore from uploaded file**, and upload a `.db` file from `D:\kek-backups`.
 The app checks the file and keeps a pre-restore backup of the current data first.
 
 ## Options
@@ -82,7 +82,7 @@ The app checks the file and keeps a pre-restore backup of the current data first
 Change the defaults with parameters, for example a different folder:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File C:\kek-backups\pull-kek-backups.ps1 -LocalDir D:\kek-backups
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\kek-backups\pull-kek-backups.ps1 -LocalDir E:\kek-backups
 ```
 
 Parameters: `-Server`, `-RemoteDir`, `-LocalDir`, `-WarnAfterDays`.

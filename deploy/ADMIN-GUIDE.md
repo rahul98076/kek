@@ -48,12 +48,12 @@ Open **Menu** from the sidebar to manage products, kitchen stock items, and seas
 
 ### Off-server copies on `fox2`
 
-The Windows PC (`fox2`) pulls new backups daily into `C:\kek-backups` using `deploy/windows/pull-kek-backups.ps1` (setup in `deploy/windows/README.md`).
+The Windows PC (`fox2`) pulls new backups daily into `D:\kek-backups` using `deploy/windows/pull-kek-backups.ps1` (setup in `deploy/windows/README.md`).
 To check the latest pull on `fox2`, run in PowerShell:
 
 ```powershell
-Get-Content C:\kek-backups\pull.log -Tail 10
-Get-ChildItem C:\kek-backups\kek-*.db | Sort-Object LastWriteTime -Descending | Select-Object -First 5
+Get-Content D:\kek-backups\pull.log -Tail 10
+Get-ChildItem D:\kek-backups\kek-*.db | Sort-Object LastWriteTime -Descending | Select-Object -First 5
 ```
 
 Never copy `./data/kek.db`, `./data/kek.db-wal`, or `./data/kek.db-shm` directly while the container is running.
