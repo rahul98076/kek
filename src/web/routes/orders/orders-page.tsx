@@ -222,7 +222,7 @@ const OrderRowActions = ({
         }}
       >
         {isCopied ? (
-          <CheckIcon className="size-4 text-emerald-600" />
+          <CheckIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
         ) : (
           <CopyIcon className="size-4" />
         )}
@@ -406,7 +406,7 @@ const buildOrderColumns = (
       id: "total",
       header: "Total",
       cell: (info) => (
-        <span className="font-medium whitespace-nowrap">
+        <span className="font-medium whitespace-nowrap tabular-nums">
           {formatRupees(info.getValue())}
         </span>
       ),
@@ -415,7 +415,7 @@ const buildOrderColumns = (
       id: "paid",
       header: "Paid",
       cell: (info) => (
-        <span className="text-muted-foreground whitespace-nowrap">
+        <span className="text-muted-foreground whitespace-nowrap tabular-nums">
           {formatRupees(info.getValue())}
         </span>
       ),
@@ -427,7 +427,7 @@ const buildOrderColumns = (
         const { money } = info.row.original;
 
         return (
-          <span className="font-medium whitespace-nowrap">
+          <span className="font-medium whitespace-nowrap tabular-nums">
             {money.isOverpaid
               ? `Overpaid ${formatRupees(money.overpaidBy)}`
               : formatRupees(money.balance)}
@@ -1135,7 +1135,7 @@ export const OrdersPage = () => {
         />
       ) : null}
 
-      <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+      <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
         <span>
           <strong className="text-foreground">{ordersList.length}</strong>{" "}
           {ordersList.length === 1 ? "order" : "orders"}
@@ -1322,7 +1322,7 @@ export const OrdersPage = () => {
                         </div>
                       </div>
 
-                      <div className="text-right text-sm">
+                      <div className="text-right text-sm tabular-nums">
                         <div className="font-semibold">
                           {formatRupees(order.money.total)}
                         </div>
@@ -1347,7 +1347,7 @@ export const OrdersPage = () => {
                     <div className="text-sm">{order.itemsSummary}</div>
 
                     <div className="border-border flex items-center justify-between border-t pt-2">
-                      <span className="text-muted-foreground text-xs">
+                      <span className="text-muted-foreground text-xs tabular-nums">
                         Paid {formatRupees(order.money.paid)}
                       </span>
                       <OrderRowActions

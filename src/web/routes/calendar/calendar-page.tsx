@@ -29,10 +29,7 @@ import {
   subtractDaysIso,
   todayInKolkata,
 } from "../../../shared/order-logic";
-import {
-  CALENDAR_STATUS_COLORS,
-  orderToCalendarEvent,
-} from "./calendar-events";
+import { CALENDAR_STATUS_CLASS, orderToCalendarEvent } from "./calendar-events";
 import type { CalendarEventMeta } from "./calendar-events";
 
 type CalendarViewType =
@@ -95,23 +92,25 @@ const CalendarEventCard = ({ info }: { info: EventContentArg }) => {
     <div
       className={cn(
         "flex min-w-0 flex-wrap items-center gap-1 overflow-hidden px-1 py-0.5 text-[11px] leading-tight",
-        isCancelled && "line-through opacity-75"
+        isCancelled && "line-through"
       )}
     >
       {info.timeText.length > 0 ? (
         <span className="shrink-0 font-semibold">{info.timeText}</span>
       ) : null}
       {meta.dueSlot !== null && meta.dueSlot.length > 0 ? (
-        <span className="shrink-0 rounded bg-black/10 px-1 text-[10px] font-medium">
+        <span className="shrink-0 rounded bg-black/10 px-1 text-[10px] font-medium dark:bg-white/15">
           {meta.dueSlot}
         </span>
       ) : null}
       <span className="shrink-0 font-mono font-semibold">{meta.orderNo}</span>
       <span className="min-w-0 truncate">{meta.customerName}</span>
-      <span className="shrink-0 opacity-75">({itemLabel})</span>
+      <span className={cn("shrink-0", !isCancelled && "opacity-75")}>
+        ({itemLabel})
+      </span>
       {meta.hasEggless ? (
         <span
-          className="shrink-0 rounded border border-emerald-500/50 bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-900"
+          className="shrink-0 rounded border border-emerald-500/50 bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/80 dark:text-emerald-200"
           title="Contains eggless items"
         >
           Eggless
@@ -119,7 +118,7 @@ const CalendarEventCard = ({ info }: { info: EventContentArg }) => {
       ) : null}
       {meta.hasUnpaidBalance ? (
         <span
-          className="shrink-0 rounded border border-red-400/60 bg-red-100 px-1 text-[10px] font-semibold text-red-900"
+          className="shrink-0 rounded border border-red-400/60 bg-red-100 px-1 text-[10px] font-semibold text-red-900 dark:border-red-500/40 dark:bg-red-950/80 dark:text-red-200"
           title="Has unpaid balance"
         >
           Due
@@ -331,29 +330,24 @@ export const CalendarPage = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-            {DERIVED_ORDER_STATUSES.map((status) => {
-              const colors = CALENDAR_STATUS_COLORS[status];
-
-              return (
-                <span key={status} className="inline-flex items-center gap-1.5">
-                  <span
-                    className="inline-block size-2.5 rounded-sm border"
-                    style={{
-                      backgroundColor: colors.backgroundColor,
-                      borderColor: colors.borderColor,
-                    }}
-                  />
-                  <span className="text-muted-foreground">
-                    {DERIVED_ORDER_STATUS_LABELS[status]}
-                  </span>
+            {DERIVED_ORDER_STATUSES.map((status) => (
+              <span key={status} className="inline-flex items-center gap-1.5">
+                <span
+                  className={cn(
+                    "inline-block size-2.5 rounded-sm border",
+                    CALENDAR_STATUS_CLASS[status]
+                  )}
+                />
+                <span className="text-muted-foreground">
+                  {DERIVED_ORDER_STATUS_LABELS[status]}
                 </span>
-              );
-            })}
+              </span>
+            ))}
             <span className="text-muted-foreground">·</span>
-            <span className="rounded border border-emerald-500/50 bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-900">
+            <span className="rounded border border-emerald-500/50 bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/80 dark:text-emerald-200">
               Eggless
             </span>
-            <span className="rounded border border-red-400/60 bg-red-100 px-1 text-[10px] font-semibold text-red-900">
+            <span className="rounded border border-red-400/60 bg-red-100 px-1 text-[10px] font-semibold text-red-900 dark:border-red-500/40 dark:bg-red-950/80 dark:text-red-200">
               Due
             </span>
           </div>

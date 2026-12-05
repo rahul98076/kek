@@ -31,12 +31,12 @@ export const NegativeStockBanner = ({
   }
 
   return (
-    <output className="flex items-start justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-3 text-sm text-amber-950">
+    <output className="flex items-start justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-3 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100">
       <div className="flex items-start gap-2.5">
-        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-700" />
+        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
         <div className="space-y-1">
           <p className="font-medium">Stock went negative after packing</p>
-          <ul className="list-disc space-y-0.5 pl-4 text-xs text-amber-900">
+          <ul className="list-disc space-y-0.5 pl-4 text-xs text-amber-900 dark:text-amber-200">
             {warnings.map((item) => (
               <li key={item.stockItemId}>
                 {item.stockItemName}:{" "}
@@ -47,7 +47,7 @@ export const NegativeStockBanner = ({
               </li>
             ))}
           </ul>
-          <p className="text-xs text-amber-900">
+          <p className="text-xs text-amber-900 dark:text-amber-200">
             Log a batch in{" "}
             <Link to="/inventory" className="font-medium underline">
               Inventory
@@ -61,7 +61,7 @@ export const NegativeStockBanner = ({
         size="icon"
         variant="ghost"
         aria-label="Dismiss stock warning"
-        className="size-7 shrink-0 text-amber-900 hover:bg-amber-100"
+        className="size-7 shrink-0 text-amber-900 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/50"
         onClick={onDismiss}
       >
         <XIcon className="size-4" />

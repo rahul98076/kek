@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import { AppLayout } from "@/components/app-layout";
 import { MaintenanceError, onDbGenerationChange } from "@/lib/maintenance";
+import { startThemeSync } from "@/lib/theme";
 import { CalendarPage } from "@/routes/calendar/calendar-page";
 import { CustomerDetailPage } from "@/routes/customers/customer-detail-page";
 import { CustomersPage } from "@/routes/customers/customers-page";
@@ -42,6 +43,8 @@ const queryClient = new QueryClient({
 
 export const App = () => {
   const [generationKey, setGenerationKey] = useState(0);
+
+  useEffect(() => startThemeSync(), []);
 
   useEffect(
     () =>

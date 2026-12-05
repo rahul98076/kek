@@ -52,12 +52,17 @@ const INITIAL_MOVEMENT_FILTERS: StockMovementFilters = {
 };
 
 const REASON_BADGE_CLASS: Record<MovementReason, string> = {
-  batch: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  pack: "bg-amber-100 text-amber-800 border-amber-200",
-  unpack: "bg-blue-100 text-blue-800 border-blue-200",
-  adjust: "bg-purple-100 text-purple-800 border-purple-200",
-  convert: "bg-sky-100 text-sky-800 border-sky-200",
-  restock_cancel: "bg-slate-100 text-slate-800 border-slate-200",
+  batch:
+    "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-200",
+  pack: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200",
+  unpack:
+    "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/60 dark:text-blue-200",
+  adjust:
+    "border-purple-200 bg-purple-50 text-purple-800 dark:border-purple-800/60 dark:bg-purple-950/60 dark:text-purple-200",
+  convert:
+    "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-200",
+  restock_cancel:
+    "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300",
 };
 
 const buildMovementQueryParams = (filters: StockMovementFilters) => ({
@@ -160,7 +165,7 @@ const OnHandTabContent = ({
                       key={item.id}
                       className={
                         isNegative
-                          ? "-mx-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-red-50/70 px-3 py-2.5"
+                          ? "-mx-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-red-50/70 px-3 py-2.5 dark:bg-red-950/30"
                           : "flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                       }
                     >
@@ -174,7 +179,7 @@ const OnHandTabContent = ({
                           {isNegative ? (
                             <Badge
                               variant="outline"
-                              className="border-red-300 bg-red-100 text-red-800"
+                              className="border-red-300 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-200"
                             >
                               Negative
                             </Badge>
@@ -184,7 +189,7 @@ const OnHandTabContent = ({
 
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`min-w-[5.5rem] text-right font-mono text-sm ${qtyClass}`}
+                          className={`min-w-[5.5rem] text-right font-mono text-sm tabular-nums ${qtyClass}`}
                         >
                           {formatQuantity(item.onHand, item.unit)}
                         </span>
@@ -278,10 +283,12 @@ const MovementsList = ({ movements }: MovementsListProps) => (
                   {MOVEMENT_REASON_LABELS[movement.reason]}
                 </Badge>
               </td>
-              <td className="px-3 py-2.5 text-right font-mono text-xs font-semibold whitespace-nowrap">
+              <td className="px-3 py-2.5 text-right font-mono text-xs font-semibold whitespace-nowrap tabular-nums">
                 <span
                   className={
-                    movement.delta > 0 ? "text-emerald-700" : "text-destructive"
+                    movement.delta > 0
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-destructive"
                   }
                 >
                   {formatSignedQuantity(movement.delta, movement.stockItemUnit)}
@@ -337,8 +344,10 @@ const MovementsList = ({ movements }: MovementsListProps) => (
               </div>
               <div className="text-right">
                 <div
-                  className={`font-mono text-sm font-semibold ${
-                    movement.delta > 0 ? "text-emerald-700" : "text-destructive"
+                  className={`font-mono text-sm font-semibold tabular-nums ${
+                    movement.delta > 0
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-destructive"
                   }`}
                 >
                   {formatSignedQuantity(movement.delta, movement.stockItemUnit)}

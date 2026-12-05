@@ -288,8 +288,8 @@ export const PrintSlipsPage = () => {
   );
 
   return (
-    <div className="min-h-screen bg-white text-black">
-      <div className="border-border bg-muted/40 sticky top-0 z-10 border-b px-4 py-3 print:hidden">
+    <div className="bg-background text-foreground min-h-screen print:bg-white print:text-black">
+      <div className="border-border bg-card/90 sticky top-0 z-10 border-b px-4 py-3 backdrop-blur-md print:hidden">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <Button asChild variant="outline" size="sm">

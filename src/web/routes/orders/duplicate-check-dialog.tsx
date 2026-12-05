@@ -49,7 +49,7 @@ export const DuplicateCheckDialog = ({
     <DialogContent className="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
-          <AlertTriangleIcon className="size-5 text-amber-600" />
+          <AlertTriangleIcon className="size-5 text-amber-600 dark:text-amber-400" />
           Possible duplicate order
         </DialogTitle>
         <DialogDescription>
@@ -69,7 +69,9 @@ export const DuplicateCheckDialog = ({
                 <span className="font-mono font-semibold">{match.orderNo}</span>
                 <OrderStatusBadge status={match.derivedStatus} />
               </div>
-              <span className="font-medium">{formatRupees(match.total)}</span>
+              <span className="font-medium tabular-nums">
+                {formatRupees(match.total)}
+              </span>
             </div>
             <div className="text-muted-foreground text-xs">
               {match.customerName} · Due {formatShortDate(match.dueOn)} · Placed{" "}
@@ -77,7 +79,7 @@ export const DuplicateCheckDialog = ({
             </div>
             <div className="text-xs">{match.itemsSummary}</div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-xs font-medium text-amber-700">
+              <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
                 {formatReasons(match.reasons)}
               </span>
               <Button asChild size="sm" variant="outline">

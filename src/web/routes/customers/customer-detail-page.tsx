@@ -146,19 +146,19 @@ export const CustomerDetailPage = () => {
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Billed</span>
-              <span className="font-medium">
+              <span className="font-medium tabular-nums">
                 {formatRupees(totals.totalBilled)}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Paid</span>
-              <span className="font-medium">
+              <span className="font-medium tabular-nums">
                 {formatRupees(totals.totalPaid)}
               </span>
             </div>
             <div className="border-border flex justify-between border-t pt-2">
               <span className="text-muted-foreground">Balance</span>
-              <span className="font-semibold">
+              <span className="font-semibold tabular-nums">
                 {totals.totalBalance < 0
                   ? `Overpaid by ${formatRupees(Math.abs(totals.totalBalance))}`
                   : formatRupees(totals.totalBalance)}

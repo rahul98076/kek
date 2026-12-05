@@ -169,7 +169,7 @@ const DesktopPrepTable = ({
               Item
             </th>
             {hasOverdue ? (
-              <th className="bg-amber-50/70 px-3 py-2.5 text-right font-medium whitespace-nowrap text-amber-900 print:border print:border-black/40 print:bg-neutral-100 print:px-2 print:py-1.5 print:font-bold print:text-black">
+              <th className="bg-amber-50/70 px-3 py-2.5 text-right font-medium whitespace-nowrap text-amber-900 dark:bg-amber-950/40 dark:text-amber-200 print:border print:border-black/40 print:bg-neutral-100 print:px-2 print:py-1.5 print:font-bold print:text-black">
                 Overdue
               </th>
             ) : null}
@@ -243,11 +243,11 @@ const DesktopPrepTable = ({
                     </td>
 
                     {hasOverdue ? (
-                      <td className="bg-amber-50/40 px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap print:border print:border-black/40 print:bg-white print:px-2 print:py-1.5 print:text-sm">
+                      <td className="bg-amber-50/40 px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap tabular-nums dark:bg-amber-950/25 print:border print:border-black/40 print:bg-white print:px-2 print:py-1.5 print:text-sm">
                         {row.overdue > 0 ? (
                           <button
                             type="button"
-                            className="cursor-pointer rounded px-1.5 py-0.5 font-semibold text-amber-900 underline decoration-amber-400 underline-offset-2 hover:bg-amber-100 print:p-0 print:text-black print:no-underline"
+                            className="cursor-pointer rounded px-1.5 py-0.5 font-semibold text-amber-900 underline decoration-amber-400 underline-offset-2 hover:bg-amber-100 dark:text-amber-200 dark:decoration-amber-500/70 dark:hover:bg-amber-900/40 print:p-0 print:text-black print:no-underline"
                             onClick={() => {
                               onOpenDrilldown({
                                 stockItemId: row.stockItemId,
@@ -476,7 +476,7 @@ const MobilePrepCard = ({
                 {row.overdue > 0 ? (
                   <button
                     type="button"
-                    className="flex w-full cursor-pointer items-center justify-between rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 hover:bg-amber-100"
+                    className="flex w-full cursor-pointer items-center justify-between rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-950/60"
                     onClick={() => {
                       onOpenDrilldown({
                         stockItemId: row.stockItemId,
@@ -720,7 +720,7 @@ const PrepStatusBanners = ({
 }: PrepStatusBannersProps) => (
   <>
     {data !== undefined && data.hasOverdue ? (
-      <output className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 print:rounded-none print:border-black print:bg-white print:px-2 print:py-1 print:text-xs print:text-black">
+      <output className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200 print:rounded-none print:border-black print:bg-white print:px-2 print:py-1 print:text-xs print:text-black">
         <AlertTriangleIcon className="size-4 shrink-0 print:size-3.5" />
         <span>
           Unpacked lines due before {formatCompactDate(data.range.from)} are

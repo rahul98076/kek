@@ -1,10 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="96" fill="#171717" />
+  <defs>
+    <clipPath id="cake-clip">
+      <rect x="84" y="212" width="344" height="196" rx="32" />
+    </clipPath>
+  </defs>
   <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 76 C272 100 282 118 282 136 C282 152 270 164 256 164 C242 164 230 152 230 136 C230 118 240 100 256 76 Z" fill="#f59e0b" />
-    <rect x="242" y="172" width="28" height="46" rx="8" fill="#fafafa" />
-    <rect x="112" y="218" width="288" height="170" rx="28" fill="#fafafa" />
-    <path d="M112 278 Q148 308 184 278 T256 278 T328 278 T400 278" stroke="#171717" stroke-width="18" fill="none" />
-    <rect x="84" y="404" width="344" height="24" rx="12" fill="#a3a3a3" />
+    <path d="M256 46 C276 74 288 96 288 118 C288 136 274 150 256 150 C238 150 224 136 224 118 C224 96 236 74 256 46 Z" fill="#f09a1a" />
+    <rect x="240" y="158" width="32" height="54" rx="10" fill="#7a5a4c" />
+    <rect x="84" y="212" width="344" height="196" rx="32" fill="#d47a8b" />
+    <path d="M84 282 Q127 318 170 282 T256 282 T342 282 T428 282" stroke="#fffaf5" stroke-width="22" fill="none" clip-path="url(#cake-clip)" />
+    <rect x="52" y="428" width="408" height="28" rx="14" fill="#9c8376" />
   </g>
 </svg>

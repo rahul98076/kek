@@ -282,14 +282,14 @@ const OrderFormBanners = ({
 }: OrderFormBannersProps) => (
   <>
     {isCancelled ? (
-      <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+      <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
         This order is cancelled. Only special requests, remarks, and payments
         can be edited. Restore the order first to change other details.
       </div>
     ) : null}
 
     {isCompleted ? (
-      <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+      <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
         This order is completed. Items, quantities, and box contents are locked,
         while prices, delivery fee, discount, notes, and remarks stay editable.
       </div>

@@ -7,36 +7,11 @@ import { addDaysIso } from "../../../shared/order-logic";
 
 const TIME_24H_RE = /^(?<hour>[01]\d|2[0-3]):(?<minute>[0-5]\d)$/u;
 
-export interface CalendarEventColors {
-  backgroundColor: string;
-  borderColor: string;
-  textColor: string;
-}
-
-export const CALENDAR_STATUS_COLORS: Record<
-  DerivedOrderStatus,
-  CalendarEventColors
-> = {
-  confirmed: {
-    backgroundColor: "#dbeafe",
-    borderColor: "#93c5fd",
-    textColor: "#1e40af",
-  },
-  packed: {
-    backgroundColor: "#fef3c7",
-    borderColor: "#fcd34d",
-    textColor: "#92400e",
-  },
-  completed: {
-    backgroundColor: "#d1fae5",
-    borderColor: "#6ee7b7",
-    textColor: "#065f46",
-  },
-  cancelled: {
-    backgroundColor: "#f4f4f5",
-    borderColor: "#d4d4d8",
-    textColor: "#71717a",
-  },
+export const CALENDAR_STATUS_CLASS: Record<DerivedOrderStatus, string> = {
+  confirmed: "kek-fc-event-confirmed",
+  packed: "kek-fc-event-packed",
+  completed: "kek-fc-event-completed",
+  cancelled: "kek-fc-event-cancelled",
 };
 
 export interface CalendarEventMeta {
@@ -86,7 +61,7 @@ const countOrderItems = (order: OrderSummary): number => {
 
 export const orderToCalendarEvent = (order: OrderSummary): EventInput => {
   const itemCount = countOrderItems(order);
-  const colors = CALENDAR_STATUS_COLORS[order.derivedStatus];
+  const statusClass = CALENDAR_STATUS_CLASS[order.derivedStatus];
   const itemLabel = itemCount === 1 ? "1 item" : `${itemCount} items`;
 
   const slotPrefix =
@@ -120,9 +95,7 @@ export const orderToCalendarEvent = (order: OrderSummary): EventInput => {
       start: `${order.dueOn}T${trimmedTime}:00`,
       end: addMinutesToIsoDateTime(order.dueOn, trimmedTime, 30),
       allDay: false,
-      backgroundColor: colors.backgroundColor,
-      borderColor: colors.borderColor,
-      textColor: colors.textColor,
+      classNames: [statusClass],
       extendedProps,
     };
   }
@@ -132,9 +105,7 @@ export const orderToCalendarEvent = (order: OrderSummary): EventInput => {
     title,
     start: order.dueOn,
     allDay: true,
-    backgroundColor: colors.backgroundColor,
-    borderColor: colors.borderColor,
-    textColor: colors.textColor,
+    classNames: [statusClass],
     extendedProps,
   };
 };

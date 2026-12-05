@@ -158,12 +158,16 @@ const OrderMoneyCard = ({ order }: { order: OrderDetail }) => (
     <CardContent className="space-y-2 text-sm">
       <div className="flex justify-between">
         <span className="text-muted-foreground">Subtotal</span>
-        <span>{formatRupees(order.money.subtotal)}</span>
+        <span className="tabular-nums">
+          {formatRupees(order.money.subtotal)}
+        </span>
       </div>
       {order.money.discount > 0 ? (
         <div className="flex justify-between">
           <span className="text-muted-foreground">Discount</span>
-          <span>-{formatRupees(order.money.discount)}</span>
+          <span className="tabular-nums">
+            -{formatRupees(order.money.discount)}
+          </span>
         </div>
       ) : null}
       {order.deliveryFee !== null && order.deliveryFee > 0 ? (
@@ -174,7 +178,7 @@ const OrderMoneyCard = ({ order }: { order: OrderDetail }) => (
               ? "(rider)"
               : "(on bill)"}
           </span>
-          <span>
+          <span className="tabular-nums">
             {order.deliveryFeeMode === "on_bill"
               ? formatRupees(order.money.deliveryFeeInTotal)
               : `${formatRupees(order.deliveryFee)} (not in total)`}
@@ -183,15 +187,15 @@ const OrderMoneyCard = ({ order }: { order: OrderDetail }) => (
       ) : null}
       <div className="border-border flex justify-between border-t pt-2 font-semibold">
         <span>Total</span>
-        <span>{formatRupees(order.money.total)}</span>
+        <span className="tabular-nums">{formatRupees(order.money.total)}</span>
       </div>
       <div className="flex justify-between">
         <span className="text-muted-foreground">Paid</span>
-        <span>{formatRupees(order.money.paid)}</span>
+        <span className="tabular-nums">{formatRupees(order.money.paid)}</span>
       </div>
       <div className="border-border flex justify-between border-t pt-2 font-semibold">
         <span>Balance</span>
-        <span>
+        <span className="tabular-nums">
           {order.money.isOverpaid
             ? `Overpaid by ${formatRupees(order.money.overpaidBy)}`
             : formatRupees(order.money.balance)}
@@ -283,7 +287,7 @@ const OrderItemsCard = ({
                       {isPacked ? (
                         <Badge
                           variant="outline"
-                          className="border-amber-200 bg-amber-50 text-amber-800"
+                          className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
                         >
                           Packed
                         </Badge>
@@ -304,7 +308,7 @@ const OrderItemsCard = ({
                     </div>
                   </div>
                 </div>
-                <div className="font-semibold">
+                <div className="font-semibold tabular-nums">
                   {formatRupees(line.quantity * line.unitPrice)}
                 </div>
               </div>
@@ -396,7 +400,7 @@ const OrderHeaderActions = ({
       >
         {copied ? (
           <>
-            <CheckIcon className="size-4 text-emerald-600" />
+            <CheckIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
             Copied
           </>
         ) : (

@@ -282,7 +282,7 @@ const ItemBreakdownCard = ({
                         {row.egglessMode === "mixed" && (
                           <Badge
                             variant="outline"
-                            className="border-amber-300 bg-amber-50 text-amber-800"
+                            className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
                           >
                             Mixed
                           </Badge>
@@ -439,7 +439,7 @@ const CancelledPaymentsCard = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2 text-base">
           {orders.length > 0 && (
-            <AlertTriangleIcon className="size-4 text-amber-600" />
+            <AlertTriangleIcon className="size-4 text-amber-600 dark:text-amber-400" />
           )}
           <span>Payments held on cancelled orders</span>
         </CardTitle>
