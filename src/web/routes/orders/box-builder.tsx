@@ -17,6 +17,7 @@ import { splitGrams, suggestCustomBoxPrice } from "../../../shared/money";
 import {
   applyEgglessSwap,
   buildEgglessCounterpartMap,
+  parsePositiveInt,
 } from "./order-form-types";
 import type { DraftComponent } from "./order-form-types";
 
@@ -89,7 +90,11 @@ export const BoxBuilder = ({
 
     onChangeComponents([
       ...components,
-      { stockItemId: id, quantityPerUnit: defaultQty },
+      {
+        stockItemId: id,
+        quantityPerUnit: defaultQty,
+        quantityText: String(defaultQty),
+      },
     ]);
     setSelectedStockId("");
     setFeedback(null);
@@ -106,6 +111,12 @@ export const BoxBuilder = ({
   };
 
   const handleSuggestPrice = () => {
+    if (components.some((component) => component.quantityPerUnit < 1)) {
+      setFeedback("Enter 1 or more for every component first.");
+
+      return;
+    }
+
     const pricedInputs = components.map((component) => {
       const item = stockMap.get(component.stockItemId);
 
@@ -161,7 +172,11 @@ export const BoxBuilder = ({
       const nextQty = parts[gramIndex] ?? component.quantityPerUnit;
       gramIndex += 1;
 
-      return { ...component, quantityPerUnit: nextQty };
+      return {
+        ...component,
+        quantityPerUnit: nextQty,
+        quantityText: String(nextQty),
+      };
     });
 
     onChangeComponents(updated);
@@ -228,29 +243,35 @@ export const BoxBuilder = ({
                   </Label>
                   <Input
                     id={`${lineKey}-comp-${component.stockItemId}`}
-                    type="number"
-                    min={1}
-                    step={1}
+                    type="text"
+                    inputMode="numeric"
                     disabled={disabled}
-                    className="h-8 w-24"
-                    value={component.quantityPerUnit}
+                    className="h-8 w-24 tabular-nums"
+                    value={
+                      component.quantityText ??
+                      String(component.quantityPerUnit)
+                    }
                     onChange={(event) => {
-                      const parsed = Math.max(
-                        1,
-                        Math.trunc(Number(event.target.value) || 1)
-                      );
+                      const raw = event.target.value;
+                      const parsed = parsePositiveInt(raw);
 
                       const next = components.map((entry, idx) =>
                         idx === index
-                          ? { ...entry, quantityPerUnit: parsed }
+                          ? {
+                              ...entry,
+                              quantityText: raw,
+                              quantityPerUnit: parsed ?? 0,
+                            }
                           : entry
                       );
 
                       onChangeComponents(next);
                     }}
                   />
-                  <span className="text-muted-foreground w-14 text-xs">
-                    {formatQuantity(component.quantityPerUnit, unit)}
+                  <span className="text-muted-foreground w-14 text-xs tabular-nums">
+                    {component.quantityPerUnit > 0
+                      ? formatQuantity(component.quantityPerUnit, unit)
+                      : "Invalid"}
                   </span>
                   {disabled ? null : (
                     <Button

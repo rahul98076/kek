@@ -17,6 +17,7 @@ import { formatVariantSnapshotName } from "../../../shared/order-logic";
 export interface DraftComponent {
   stockItemId: number;
   quantityPerUnit: number;
+  quantityText?: string;
 }
 
 export interface DraftLine {
@@ -27,6 +28,7 @@ export interface DraftLine {
   category: ProductWithVariants["category"] | null;
   nameSnapshot: string;
   quantity: number;
+  quantityText: string;
   unitPrice: number;
   unitPriceText: string;
   isEggless: boolean;
@@ -93,6 +95,7 @@ export const createLineFromVariant = (
     variant.isEggless
   ),
   quantity: 1,
+  quantityText: "1",
   unitPrice: variant.price,
   unitPriceText: String(variant.price),
   isEggless: variant.isEggless,
@@ -111,6 +114,7 @@ export const createCustomBoxLine = (): DraftLine => ({
   category: "box",
   nameSnapshot: "Custom Box",
   quantity: 1,
+  quantityText: "1",
   unitPrice: 0,
   unitPriceText: "0",
   isEggless: false,
@@ -129,6 +133,7 @@ export const createCustomBoxFromTemplate = (
   category: "box",
   nameSnapshot: `Custom ${product.name} (${variant.label})`,
   quantity: 1,
+  quantityText: "1",
   unitPrice: variant.price,
   unitPriceText: String(variant.price),
   isEggless: variant.isEggless,
@@ -147,6 +152,7 @@ export const createCustomItemLine = (): DraftLine => ({
   category: "other",
   nameSnapshot: "",
   quantity: 1,
+  quantityText: "1",
   unitPrice: 0,
   unitPriceText: "0",
   isEggless: false,
@@ -249,6 +255,7 @@ export const hydrateDraftLinesFromOrder = (
       category: product?.category ?? (line.isCustomBox ? "box" : "other"),
       nameSnapshot: line.nameSnapshot,
       quantity: line.quantity,
+      quantityText: String(line.quantity),
       unitPrice: line.unitPrice,
       unitPriceText: String(line.unitPrice),
       isEggless: line.isEggless,
@@ -272,6 +279,16 @@ export const parseOptionalNonNegInt = (raw: string): number | null => {
   const parsed = Number(trimmed);
 
   if (!Number.isInteger(parsed) || parsed < 0) {
+    return null;
+  }
+
+  return parsed;
+};
+
+export const parsePositiveInt = (raw: string): number | null => {
+  const parsed = parseOptionalNonNegInt(raw);
+
+  if (parsed === null || parsed < 1) {
     return null;
   }
 
@@ -376,6 +393,15 @@ const validateDraftLines = (
       };
     }
 
+    const parsedQuantity = parsePositiveInt(line.quantityText);
+
+    if (parsedQuantity === null) {
+      return {
+        ok: false,
+        error: `Quantity for "${trimmedName || "item"}" must be a whole number (1 or more)`,
+      };
+    }
+
     const parsedUnitPrice = parseOptionalNonNegInt(line.unitPriceText);
 
     if (parsedUnitPrice === null) {
@@ -385,15 +411,38 @@ const validateDraftLines = (
       };
     }
 
+    const validatedComponents: {
+      stockItemId: number;
+      quantityPerUnit: number;
+    }[] = [];
+
+    for (const component of line.components) {
+      const parsedComponentQty = parsePositiveInt(
+        component.quantityText ?? String(component.quantityPerUnit)
+      );
+
+      if (parsedComponentQty === null) {
+        return {
+          ok: false,
+          error: `Every component amount for "${trimmedName || "item"}" must be a whole number (1 or more)`,
+        };
+      }
+
+      validatedComponents.push({
+        stockItemId: component.stockItemId,
+        quantityPerUnit: parsedComponentQty,
+      });
+    }
+
     const item: ValidatedOrderPayload["lines"][number] = {
       variantId: line.variantId,
       nameSnapshot: trimmedName,
-      quantity: line.quantity,
+      quantity: parsedQuantity,
       unitPrice: parsedUnitPrice,
       isEggless: line.isEggless,
       isCustomBox: line.isCustomBox,
       notes: line.notes.trim() || null,
-      components: line.components,
+      components: validatedComponents,
     };
 
     if (line.existingLineId !== undefined) {

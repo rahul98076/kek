@@ -1,4 +1,4 @@
-import { PackagePlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { MinusIcon, PackagePlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { EgglessBadge } from "@/components/status-badges";
@@ -27,6 +27,7 @@ import {
   createCustomItemLine,
   createLineFromVariant,
   parseOptionalNonNegInt,
+  parsePositiveInt,
 } from "./order-form-types";
 import type { DraftLine } from "./order-form-types";
 
@@ -188,6 +189,92 @@ const findEgglessToggleCounterpart = (
   }
 
   return null;
+};
+
+interface LineQuantityFieldProps {
+  line: DraftLine;
+  lockItems: boolean;
+  weightSummary: string | null;
+  onUpdate: (next: DraftLine) => void;
+}
+
+const LineQuantityField = ({
+  line,
+  lockItems,
+  weightSummary,
+  onUpdate,
+}: LineQuantityFieldProps) => {
+  const parsedQuantity = parsePositiveInt(line.quantityText);
+  const currentForStep = parsedQuantity ?? line.quantity;
+
+  const setStepQuantity = (next: number) => {
+    onUpdate({ ...line, quantity: next, quantityText: String(next) });
+  };
+
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={`${line.key}-qty`} className="text-xs">
+        Quantity
+      </Label>
+      <div className="flex items-center gap-1">
+        {lockItems ? null : (
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="shrink-0"
+            aria-label={`Decrease quantity for ${line.nameSnapshot || "item"}`}
+            disabled={currentForStep <= 1}
+            onClick={() => {
+              setStepQuantity(Math.max(1, currentForStep - 1));
+            }}
+          >
+            <MinusIcon className="size-3.5" />
+          </Button>
+        )}
+        <Input
+          id={`${line.key}-qty`}
+          type="text"
+          inputMode="numeric"
+          disabled={lockItems}
+          className="text-center tabular-nums"
+          value={line.quantityText}
+          onChange={(event) => {
+            const raw = event.target.value;
+            const parsed = parsePositiveInt(raw);
+
+            onUpdate({
+              ...line,
+              quantityText: raw,
+              quantity: parsed ?? 0,
+            });
+          }}
+        />
+        {lockItems ? null : (
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="shrink-0"
+            aria-label={`Increase quantity for ${line.nameSnapshot || "item"}`}
+            onClick={() => {
+              setStepQuantity((parsedQuantity ?? 0) + 1);
+            }}
+          >
+            <PlusIcon className="size-3.5" />
+          </Button>
+        )}
+      </div>
+      {parsedQuantity === null ? (
+        <p className="text-destructive text-xs">Enter 1 or more</p>
+      ) : null}
+      {weightSummary === null ? null : (
+        <p className="text-muted-foreground text-xs font-medium tabular-nums">
+          {weightSummary}
+        </p>
+      )}
+    </div>
+  );
 };
 
 interface SingleLineCardProps {
@@ -411,32 +498,12 @@ const SingleLineCard = ({
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="space-y-1">
-          <Label htmlFor={`${line.key}-qty`} className="text-xs">
-            Quantity
-          </Label>
-          <Input
-            id={`${line.key}-qty`}
-            type="number"
-            min={1}
-            step={1}
-            disabled={lockItems}
-            value={line.quantity}
-            onChange={(event) => {
-              const parsed = Math.max(
-                1,
-                Math.trunc(Number(event.target.value) || 1)
-              );
-
-              onUpdate({ ...line, quantity: parsed });
-            }}
-          />
-          {weightSummary === null ? null : (
-            <p className="text-muted-foreground text-xs font-medium tabular-nums">
-              {weightSummary}
-            </p>
-          )}
-        </div>
+        <LineQuantityField
+          line={line}
+          lockItems={lockItems}
+          weightSummary={weightSummary}
+          onUpdate={onUpdate}
+        />
 
         <div className="space-y-1">
           <Label htmlFor={`${line.key}-price`} className="text-xs">
