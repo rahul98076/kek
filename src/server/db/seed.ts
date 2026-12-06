@@ -233,6 +233,12 @@ const weighed = (
     isEggless,
     components: { [stockName]: 500 },
   },
+  {
+    label: "1 kg",
+    price: halfPrice * 2,
+    isEggless,
+    components: { [stockName]: 1000 },
+  },
 ];
 
 const single = (
