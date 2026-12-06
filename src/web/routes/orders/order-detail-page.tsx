@@ -60,6 +60,7 @@ import {
 import { useWhatsAppCopy } from "@/lib/use-whatsapp-copy";
 import { ErrorBanner } from "@/routes/menu/form-controls";
 
+import { formatLineWeightSummary } from "../../../shared/format";
 import { canPerformOrderAction } from "../../../shared/stock-logic";
 import {
   CancelOrderDialog,
@@ -252,6 +253,17 @@ const OrderItemsCard = ({
         {order.lines.map((line) => {
           const isPacked = line.packedAt !== null;
 
+          const weightSummary = formatLineWeightSummary({
+            quantity: line.quantity,
+            isBox: line.isBox,
+            isCustomBox: line.isCustomBox,
+            components: line.components.map((component) => ({
+              quantityPerUnit: component.quantityPerUnit,
+              unit: component.stockItemUnit,
+              group: component.stockItemGroup,
+            })),
+          });
+
           return (
             <div
               key={line.id}
@@ -300,7 +312,8 @@ const OrderItemsCard = ({
                         <Badge variant="outline">Custom item</Badge>
                       ) : null}
                     </div>
-                    <div className="text-muted-foreground text-xs">
+                    <div className="text-muted-foreground text-xs tabular-nums">
+                      {weightSummary === null ? "" : `${weightSummary} · `}
                       {formatRupees(line.unitPrice)} each
                       {line.packedAt === null
                         ? ""

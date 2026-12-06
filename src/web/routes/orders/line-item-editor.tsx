@@ -18,6 +18,7 @@ import { NativeSelect } from "@/routes/menu/form-controls";
 
 import { PRODUCT_CATEGORIES } from "../../../shared/domain";
 import type { ProductCategory } from "../../../shared/domain";
+import { formatLineWeightSummary } from "../../../shared/format";
 import { formatVariantSnapshotName } from "../../../shared/order-logic";
 import { BoxBuilder } from "./box-builder";
 import {
@@ -314,6 +315,43 @@ const SingleLineCard = ({
 
   const isCustomNameEditable = line.variantId === null;
 
+  const weightSummary = useMemo(() => {
+    const resolvedComponents = line.components.flatMap((component) => {
+      const stockItem = stockItems.find(
+        (item) => item.id === component.stockItemId
+      );
+
+      if (stockItem === undefined) {
+        return [];
+      }
+
+      return [
+        {
+          quantityPerUnit: component.quantityPerUnit,
+          unit: stockItem.unit,
+          group: stockItem.group,
+        },
+      ];
+    });
+
+    if (resolvedComponents.length !== line.components.length) {
+      return null;
+    }
+
+    return formatLineWeightSummary({
+      quantity: line.quantity,
+      isBox: line.category === "box",
+      isCustomBox: line.isCustomBox,
+      components: resolvedComponents,
+    });
+  }, [
+    line.category,
+    line.components,
+    line.isCustomBox,
+    line.quantity,
+    stockItems,
+  ]);
+
   return (
     <div className="border-border space-y-3 rounded-lg border p-3.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -393,6 +431,11 @@ const SingleLineCard = ({
               onUpdate({ ...line, quantity: parsed });
             }}
           />
+          {weightSummary === null ? null : (
+            <p className="text-muted-foreground text-xs font-medium tabular-nums">
+              {weightSummary}
+            </p>
+          )}
         </div>
 
         <div className="space-y-1">

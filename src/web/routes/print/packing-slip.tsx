@@ -6,6 +6,7 @@ import {
 } from "@/lib/labels";
 
 import {
+  formatLineWeightSummary,
   formatQuantity,
   formatRupees,
   formatTime12h,
@@ -147,6 +148,17 @@ export const PackingSlip = ({
                 const isBox =
                   line.isBox || line.isCustomBox || line.components.length > 1;
 
+                const weightSummary = formatLineWeightSummary({
+                  quantity: line.quantity,
+                  isBox,
+                  isCustomBox: line.isCustomBox,
+                  components: line.components.map((component) => ({
+                    quantityPerUnit: component.quantityPerUnit,
+                    unit: component.stockItemUnit,
+                    group: component.stockItemGroup,
+                  })),
+                });
+
                 return (
                   <tr key={line.id}>
                     <td className="py-1.5 pr-2 align-top">
@@ -158,6 +170,12 @@ export const PackingSlip = ({
                           </span>
                         ) : null}
                       </div>
+
+                      {weightSummary === null ? null : (
+                        <div className="mt-0.5 text-xs font-medium tabular-nums">
+                          Total: {weightSummary}
+                        </div>
+                      )}
 
                       {isBox && line.components.length > 0 ? (
                         <ul className="mt-1 space-y-0.5 pl-3 text-xs">

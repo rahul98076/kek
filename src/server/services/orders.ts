@@ -1,6 +1,6 @@
 import { asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
-import type { DerivedOrderStatus } from "../../shared/domain";
+import type { DerivedOrderStatus, StockGroup } from "../../shared/domain";
 import { computeOrderMoney } from "../../shared/money";
 import type { OrderMoneySummary } from "../../shared/money";
 import {
@@ -32,6 +32,7 @@ export interface HydratedOrderComponent {
   stockItemId: number;
   stockItemName: string;
   stockItemUnit: "g" | "pc";
+  stockItemGroup: StockGroup;
   stockItemIsEggless: boolean;
   stockItemHasEgglessCounterpart: boolean;
   quantityPerUnit: number;
@@ -260,6 +261,7 @@ export const hydrateOrdersByIds = (
             quantityPerUnit: orderLineComponents.quantityPerUnit,
             stockItemName: stockItems.name,
             stockItemUnit: stockItems.unit,
+            stockItemGroup: stockItems.group,
             stockItemIsEggless: stockItems.isEggless,
           })
           .from(orderLineComponents)
@@ -305,6 +307,7 @@ export const hydrateOrdersByIds = (
       stockItemId: row.stockItemId,
       stockItemName: row.stockItemName,
       stockItemUnit: row.stockItemUnit,
+      stockItemGroup: row.stockItemGroup,
       stockItemIsEggless: row.stockItemIsEggless,
       stockItemHasEgglessCounterpart: stockIdsWithCounterpart.has(
         row.stockItemId

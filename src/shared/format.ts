@@ -1,4 +1,4 @@
-import type { StockUnit } from "./domain";
+import type { StockGroup, StockUnit } from "./domain";
 
 const inrFormatter = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 0,
@@ -47,6 +47,84 @@ export const formatQuantity = (quantity: number, unit: StockUnit): string => {
   }
 
   return `${inrFormatter.format(quantity)} ${unit}`;
+};
+
+const formatUnitWeightLabel = (grams: number): string => {
+  if (grams === 250) {
+    return "1/4 kg";
+  }
+
+  if (grams === 500) {
+    return "1/2 kg";
+  }
+
+  if (grams === 1000) {
+    return "1 kg";
+  }
+
+  return formatQuantity(grams, "g");
+};
+
+const getSingleComponentGrams = (component: {
+  quantityPerUnit: number;
+  unit: StockUnit;
+  group?: StockGroup;
+}): number | null => {
+  if (component.unit === "g") {
+    return component.quantityPerUnit;
+  }
+
+  if (component.unit === "pc" && component.quantityPerUnit === 1) {
+    if (component.group === "cake_half") {
+      return 500;
+    }
+
+    if (component.group === "cake_full") {
+      return 1000;
+    }
+  }
+
+  return null;
+};
+
+/**
+ * Formats a total weight summary for multi-unit weight-based lines
+ * (e.g. `8 × 1/2 kg = 4 kg`), or returns null when not applicable.
+ */
+export const formatLineWeightSummary = (line: {
+  quantity: number;
+  isBox?: boolean;
+  isCustomBox?: boolean;
+  components: readonly {
+    quantityPerUnit: number;
+    unit: StockUnit;
+    group?: StockGroup;
+  }[];
+}): string | null => {
+  if (
+    line.quantity <= 1 ||
+    line.isBox === true ||
+    line.isCustomBox === true ||
+    line.components.length !== 1
+  ) {
+    return null;
+  }
+
+  const [component] = line.components;
+
+  if (component === undefined) {
+    return null;
+  }
+
+  const gramsPerUnit = getSingleComponentGrams(component);
+
+  if (gramsPerUnit === null || gramsPerUnit <= 0) {
+    return null;
+  }
+
+  const totalGrams = line.quantity * gramsPerUnit;
+
+  return `${inrFormatter.format(line.quantity)} × ${formatUnitWeightLabel(gramsPerUnit)} = ${formatQuantity(totalGrams, "g")}`;
 };
 
 /**
