@@ -117,6 +117,7 @@ export const createVariantSchema = z.object({
   isEggless: z.boolean().default(false),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().optional(),
+  includeInActiveSeason: z.boolean().optional(),
   components: variantComponentsSchema,
 });
 

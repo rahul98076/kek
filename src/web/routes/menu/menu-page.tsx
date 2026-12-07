@@ -91,6 +91,10 @@ export const MenuPage = () => {
             <ProductsTab
               products={productsQuery.data?.products ?? []}
               stockItems={stockItemsQuery.data?.stockItems ?? []}
+              activeSeason={
+                seasonsQuery.data?.seasons.find((season) => season.isActive) ??
+                null
+              }
             />
           </TabsContent>
 

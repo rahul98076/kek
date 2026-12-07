@@ -18,11 +18,13 @@ import { Label } from "@/components/ui/label";
 import { api, menuQueryKeys, readApiError } from "@/lib/api";
 import type {
   ProductWithVariants,
+  SeasonWithVariants,
   StockItem,
   VariantWithComponents,
 } from "@/lib/api";
 
 import { ErrorBanner, NativeSelect } from "./form-controls";
+import { QuickStockItemBox } from "./quick-stock-item-box";
 
 interface ComponentDraft {
   rowKey: number;
@@ -36,11 +38,40 @@ interface VariantDialogProps {
   product: ProductWithVariants;
   variant: VariantWithComponents | null;
   stockItems: StockItem[];
+  activeSeason: SeasonWithVariants | null;
 }
 
+const guessQuantityForUnit = (
+  unit: StockItem["unit"],
+  variantLabel: string
+): string => {
+  if (unit === "pc") {
+    return "1";
+  }
+
+  const lower = variantLabel.toLowerCase();
+
+  if (lower.includes("1/4") || lower.includes("250")) {
+    return "250";
+  }
+
+  if (lower.includes("1/2") || lower.includes("500")) {
+    return "500";
+  }
+
+  if (
+    lower.includes("1 kg") ||
+    lower.includes("1kg") ||
+    lower.includes("1000")
+  ) {
+    return "1000";
+  }
+
+  return "250";
+};
+
 const buildInitialComponents = (
-  variant: VariantWithComponents | null,
-  stockItems: StockItem[]
+  variant: VariantWithComponents | null
 ): ComponentDraft[] => {
   if (variant !== null && variant.components.length > 0) {
     return variant.components.map((component, idx) => ({
@@ -50,19 +81,7 @@ const buildInitialComponents = (
     }));
   }
 
-  const firstActive = stockItems.find((item) => item.isActive) ?? stockItems[0];
-
-  if (firstActive === undefined) {
-    return [];
-  }
-
-  return [
-    {
-      rowKey: 1,
-      stockItemId: String(firstActive.id),
-      quantity: firstActive.unit === "g" ? "250" : "1",
-    },
-  ];
+  return [{ rowKey: 1, stockItemId: "", quantity: "1" }];
 };
 
 type ParsedComponentsResult =
@@ -123,6 +142,7 @@ export const VariantDialog = ({
   product,
   variant,
   stockItems,
+  activeSeason,
 }: VariantDialogProps) => {
   const queryClient = useQueryClient();
   const [label, setLabel] = useState(variant?.label ?? "");
@@ -133,10 +153,12 @@ export const VariantDialog = ({
 
   const [isEggless, setIsEggless] = useState(variant?.isEggless ?? false);
   const [isActive, setIsActive] = useState(variant?.isActive ?? true);
+  const [includeInActiveSeason, setIncludeInActiveSeason] = useState(true);
   const [sortOrder, setSortOrder] = useState(String(variant?.sortOrder ?? 0));
+  const [showQuickStock, setShowQuickStock] = useState(false);
 
   const [components, setComponents] = useState<ComponentDraft[]>(() =>
-    buildInitialComponents(variant, stockItems)
+    buildInitialComponents(variant)
   );
 
   const [nextRowKey, setNextRowKey] = useState(() =>
@@ -166,7 +188,11 @@ export const VariantDialog = ({
         variant === null
           ? await api.api.products[":productId"].variants.$post({
               param: { productId: String(product.id) },
-              json: payload,
+              json: {
+                ...payload,
+                includeInActiveSeason:
+                  activeSeason !== null && includeInActiveSeason,
+              },
             })
           : await api.api.variants[":id"].$patch({
               param: { id: String(variant.id) },
@@ -178,7 +204,10 @@ export const VariantDialog = ({
       }
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: menuQueryKeys.products });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: menuQueryKeys.products }),
+        queryClient.invalidateQueries({ queryKey: menuQueryKeys.seasons }),
+      ]);
       onOpenChange(false);
     },
     onError: (err) => {
@@ -187,26 +216,35 @@ export const VariantDialog = ({
   });
 
   const handleAddComponent = () => {
-    const usedIds = new Set(components.map((row) => row.stockItemId));
-
-    const available =
-      stockItems.find(
-        (item) => item.isActive && !usedIds.has(String(item.id))
-      ) ?? stockItems[0];
-
-    if (available === undefined) {
-      return;
-    }
-
     setComponents((prev) => [
       ...prev,
-      {
-        rowKey: nextRowKey,
-        stockItemId: String(available.id),
-        quantity: available.unit === "g" ? "100" : "1",
-      },
+      { rowKey: nextRowKey, stockItemId: "", quantity: "1" },
     ]);
     setNextRowKey((key) => key + 1);
+  };
+
+  const handleQuickStockCreated = (stockItem: StockItem) => {
+    const suggestedQty = guessQuantityForUnit(stockItem.unit, label);
+    const createdId = String(stockItem.id);
+
+    setComponents((prev) => {
+      const emptyIndex = prev.findIndex((row) => row.stockItemId === "");
+
+      if (emptyIndex !== -1) {
+        return prev.map((row, idx) =>
+          idx === emptyIndex
+            ? { ...row, stockItemId: createdId, quantity: suggestedQty }
+            : row
+        );
+      }
+
+      return [
+        ...prev,
+        { rowKey: nextRowKey, stockItemId: createdId, quantity: suggestedQty },
+      ];
+    });
+    setNextRowKey((key) => key + 1);
+    setShowQuickStock(false);
   };
 
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
@@ -336,20 +374,60 @@ export const VariantDialog = ({
             </div>
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">Components</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleAddComponent}
-                disabled={stockItems.length === 0}
-              >
-                <PlusIcon className="size-3.5" />
-                Add component
-              </Button>
+          {variant === null && activeSeason !== null && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="variant-active-season"
+                checked={includeInActiveSeason}
+                onCheckedChange={(checked) => {
+                  setIncludeInActiveSeason(checked === true);
+                }}
+              />
+              <Label htmlFor="variant-active-season">
+                Include in {activeSeason.name} menu
+              </Label>
             </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium">Components</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setShowQuickStock((prev) => !prev);
+                  }}
+                >
+                  <PlusIcon className="size-3.5" />
+                  New stock item
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAddComponent}
+                  disabled={stockItems.length === 0}
+                >
+                  <PlusIcon className="size-3.5" />
+                  Add component
+                </Button>
+              </div>
+            </div>
+
+            {showQuickStock && (
+              <QuickStockItemBox
+                product={product}
+                variantLabel={label}
+                isEggless={isEggless}
+                onCreated={handleQuickStockCreated}
+                onCancel={() => {
+                  setShowQuickStock(false);
+                }}
+              />
+            )}
 
             <div className="space-y-2">
               {components.map((row, idx) => {
@@ -373,15 +451,30 @@ export const VariantDialog = ({
                         value={row.stockItemId}
                         onChange={(event) => {
                           const nextId = event.target.value;
+                          const nextStock = stockById.get(nextId);
+
                           setComponents((prev) =>
-                            prev.map((item) =>
-                              item.rowKey === row.rowKey
-                                ? { ...item, stockItemId: nextId }
-                                : item
-                            )
+                            prev.map((item) => {
+                              if (item.rowKey !== row.rowKey) {
+                                return item;
+                              }
+
+                              const shouldGuessQty =
+                                item.stockItemId === "" &&
+                                nextStock !== undefined;
+
+                              return {
+                                ...item,
+                                stockItemId: nextId,
+                                quantity: shouldGuessQty
+                                  ? guessQuantityForUnit(nextStock.unit, label)
+                                  : item.quantity,
+                              };
+                            })
                           );
                         }}
                       >
+                        <option value="">Choose a stock item...</option>
                         {stockItems.map((stock) => (
                           <option key={stock.id} value={String(stock.id)}>
                             {stock.name} ({stock.unit})

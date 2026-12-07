@@ -10,6 +10,8 @@ import {
 import type { Db } from "../db/client";
 import {
   products,
+  seasons,
+  seasonVariants,
   stockItems,
   variantComponents,
   variants,
@@ -296,6 +298,24 @@ export const createProductRoutes = (getDb: () => Db) =>
                   quantity: component.quantity,
                 })
                 .run();
+            }
+
+            if (body.includeInActiveSeason === true) {
+              const activeSeason = tx
+                .select({ id: seasons.id })
+                .from(seasons)
+                .where(eq(seasons.isActive, true))
+                .get();
+
+              if (activeSeason !== undefined) {
+                tx.insert(seasonVariants)
+                  .values({
+                    seasonId: activeSeason.id,
+                    variantId: created.id,
+                  })
+                  .onConflictDoNothing()
+                  .run();
+              }
             }
 
             const components =

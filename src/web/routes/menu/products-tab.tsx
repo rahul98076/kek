@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, menuQueryKeys, readApiError } from "@/lib/api";
 import type {
   ProductWithVariants,
+  SeasonWithVariants,
   StockItem,
   VariantWithComponents,
 } from "@/lib/api";
@@ -22,10 +23,16 @@ import { VariantDialog } from "./variant-dialog";
 interface ProductsTabProps {
   products: ProductWithVariants[];
   stockItems: StockItem[];
+  activeSeason: SeasonWithVariants | null;
 }
 
-export const ProductsTab = ({ products, stockItems }: ProductsTabProps) => {
+export const ProductsTab = ({
+  products,
+  stockItems,
+  activeSeason,
+}: ProductsTabProps) => {
   const queryClient = useQueryClient();
+  const activeSeasonVariantIds = new Set(activeSeason?.variantIds);
 
   const [productDialogState, setProductDialogState] = useState<{
     open: boolean;
@@ -214,6 +221,13 @@ export const ProductsTab = ({ products, stockItems }: ProductsTabProps) => {
                                 {!variant.isActive && (
                                   <Badge variant="outline">Inactive</Badge>
                                 )}
+                                {variant.isActive &&
+                                  activeSeason !== null &&
+                                  !activeSeasonVariantIds.has(variant.id) && (
+                                    <Badge variant="outline">
+                                      Not in {activeSeason.name}
+                                    </Badge>
+                                  )}
                               </div>
 
                               <p className="text-muted-foreground text-xs">
@@ -290,6 +304,7 @@ export const ProductsTab = ({ products, stockItems }: ProductsTabProps) => {
           product={variantDialogState.product}
           variant={variantDialogState.variant}
           stockItems={stockItems}
+          activeSeason={activeSeason}
         />
       )}
     </div>
