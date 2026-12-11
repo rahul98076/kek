@@ -165,12 +165,12 @@ const OnHandTabContent = ({
                       key={item.id}
                       className={
                         isNegative
-                          ? "-mx-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-red-50/70 px-3 py-2.5 dark:bg-red-950/30"
-                          : "flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                          ? "-mx-3 flex flex-col gap-2 rounded-md bg-red-50/70 px-3 py-3 md:flex-row md:items-center md:justify-between md:py-2.5 dark:bg-red-950/30"
+                          : "flex flex-col gap-2 py-3 first:pt-0 last:pb-0 md:flex-row md:items-center md:justify-between md:py-2.5"
                       }
                     >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex min-w-0 flex-1 items-start justify-between gap-2 md:items-center">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span className="font-medium">{item.name}</span>
                           {item.isEggless ? <EgglessBadge /> : null}
                           {item.isActive ? null : (
@@ -185,11 +185,16 @@ const OnHandTabContent = ({
                             </Badge>
                           ) : null}
                         </div>
+                        <span
+                          className={`shrink-0 text-right font-mono text-sm tabular-nums md:hidden ${qtyClass}`}
+                        >
+                          {formatQuantity(item.onHand, item.unit)}
+                        </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center justify-between gap-2 md:justify-end">
                         <span
-                          className={`min-w-[5.5rem] text-right font-mono text-sm tabular-nums ${qtyClass}`}
+                          className={`hidden min-w-[5.5rem] text-right font-mono text-sm tabular-nums md:inline ${qtyClass}`}
                         >
                           {formatQuantity(item.onHand, item.unit)}
                         </span>

@@ -212,70 +212,196 @@ const ItemBreakdownCard = ({
             No non-cancelled order items in this filter.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-border bg-muted/40 border-y text-left">
-                <tr>
-                  <th
-                    scope="col"
-                    aria-sort={getAriaSort("name")}
-                    className="px-4 py-2.5 font-medium"
-                  >
+          <>
+            <div className="hidden overflow-x-auto md:block print:block">
+              <table className="w-full text-sm">
+                <thead className="border-border bg-muted/40 border-y text-left">
+                  <tr>
+                    <th
+                      scope="col"
+                      aria-sort={getAriaSort("name")}
+                      className="px-4 py-2.5 font-medium"
+                    >
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 hover:underline"
+                        onClick={() => {
+                          onToggleSort("name");
+                        }}
+                      >
+                        <span>Item</span>
+                        <SortIcon active={sort.key === "name"} dir={sort.dir} />
+                      </button>
+                    </th>
+                    <th
+                      scope="col"
+                      aria-sort={getAriaSort("quantity")}
+                      className="px-4 py-2.5 text-right font-medium"
+                    >
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 hover:underline"
+                        onClick={() => {
+                          onToggleSort("quantity");
+                        }}
+                      >
+                        <span>Qty</span>
+                        <SortIcon
+                          active={sort.key === "quantity"}
+                          dir={sort.dir}
+                        />
+                      </button>
+                    </th>
+                    <th
+                      scope="col"
+                      aria-sort={getAriaSort("revenue")}
+                      className="px-4 py-2.5 text-right font-medium"
+                    >
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 hover:underline"
+                        onClick={() => {
+                          onToggleSort("revenue");
+                        }}
+                      >
+                        <span>Revenue</span>
+                        <SortIcon
+                          active={sort.key === "revenue"}
+                          dir={sort.dir}
+                        />
+                      </button>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-border divide-y">
+                  {rows.map((row) => (
+                    <tr key={row.key}>
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium">{row.name}</span>
+                          {row.egglessMode === "eggless" && <EgglessBadge />}
+                          {row.egglessMode === "mixed" && (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+                            >
+                              Mixed
+                            </Badge>
+                          )}
+                          {row.isBox && (
+                            <Badge variant="secondary" className="text-xs">
+                              Box
+                            </Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-right tabular-nums">
+                        {row.quantity}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-medium tabular-nums">
+                        {formatRupees(row.revenue)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-border bg-muted/20 border-t text-sm">
+                  <tr>
+                    <td
+                      colSpan={2}
+                      className="text-muted-foreground px-4 py-2 text-right"
+                    >
+                      Items subtotal
+                    </td>
+                    <td className="px-4 py-2 text-right font-medium tabular-nums">
+                      {formatRupees(summary.itemsSubtotal)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td
+                      colSpan={2}
+                      className="text-muted-foreground px-4 py-2 text-right"
+                    >
+                      Order discounts
+                    </td>
+                    <td className="px-4 py-2 text-right tabular-nums">
+                      {summary.totalDiscounts > 0
+                        ? `-${formatRupees(summary.totalDiscounts)}`
+                        : formatRupees(0)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td
+                      colSpan={2}
+                      className="text-muted-foreground px-4 py-2 text-right"
+                    >
+                      Delivery fees (on bill)
+                    </td>
+                    <td className="px-4 py-2 text-right tabular-nums">
+                      {summary.totalDeliveryFeesOnBill > 0
+                        ? `+${formatRupees(summary.totalDeliveryFeesOnBill)}`
+                        : formatRupees(0)}
+                    </td>
+                  </tr>
+                  <tr className="border-border border-t font-semibold">
+                    <td colSpan={2} className="px-4 py-2.5 text-right">
+                      Billed total
+                    </td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">
+                      {formatRupees(summary.billed)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="md:hidden print:hidden">
+              <div className="border-border bg-muted/30 flex flex-wrap items-center gap-1.5 border-y px-4 py-2 text-xs">
+                <span className="text-muted-foreground mr-1">Sort:</span>
+                {(
+                  [
+                    { key: "revenue", label: "Revenue" },
+                    { key: "quantity", label: "Qty" },
+                    { key: "name", label: "Item" },
+                  ] as const
+                ).map((option) => {
+                  const isActive = sort.key === option.key;
+
+                  const directionLabel =
+                    sort.dir === "asc" ? "ascending" : "descending";
+
+                  return (
                     <button
+                      key={option.key}
                       type="button"
-                      className="inline-flex items-center gap-1 hover:underline"
+                      aria-pressed={isActive}
+                      aria-label={
+                        isActive
+                          ? `Sort by ${option.label}, currently ${directionLabel}`
+                          : `Sort by ${option.label}`
+                      }
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 font-medium ${
+                        isActive
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
                       onClick={() => {
-                        onToggleSort("name");
+                        onToggleSort(option.key);
                       }}
                     >
-                      <span>Item</span>
-                      <SortIcon active={sort.key === "name"} dir={sort.dir} />
+                      <span>{option.label}</span>
+                      <SortIcon active={isActive} dir={sort.dir} />
                     </button>
-                  </th>
-                  <th
-                    scope="col"
-                    aria-sort={getAriaSort("quantity")}
-                    className="px-4 py-2.5 text-right font-medium"
-                  >
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 hover:underline"
-                      onClick={() => {
-                        onToggleSort("quantity");
-                      }}
-                    >
-                      <span>Qty</span>
-                      <SortIcon
-                        active={sort.key === "quantity"}
-                        dir={sort.dir}
-                      />
-                    </button>
-                  </th>
-                  <th
-                    scope="col"
-                    aria-sort={getAriaSort("revenue")}
-                    className="px-4 py-2.5 text-right font-medium"
-                  >
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 hover:underline"
-                      onClick={() => {
-                        onToggleSort("revenue");
-                      }}
-                    >
-                      <span>Revenue</span>
-                      <SortIcon
-                        active={sort.key === "revenue"}
-                        dir={sort.dir}
-                      />
-                    </button>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-border divide-y">
+                  );
+                })}
+              </div>
+
+              <div className="divide-border divide-y">
                 {rows.map((row) => (
-                  <tr key={row.key}>
-                    <td className="px-4 py-2.5">
+                  <div
+                    key={row.key}
+                    className="flex items-start justify-between gap-3 px-4 py-3 text-sm"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-medium">{row.name}</span>
                         {row.egglessMode === "eggless" && <EgglessBadge />}
@@ -293,65 +419,51 @@ const ItemBreakdownCard = ({
                           </Badge>
                         )}
                       </div>
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      {row.quantity}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-medium tabular-nums">
+                      <div className="text-muted-foreground text-xs tabular-nums">
+                        Qty: {row.quantity}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-medium tabular-nums">
                       {formatRupees(row.revenue)}
-                    </td>
-                  </tr>
+                    </span>
+                  </div>
                 ))}
-              </tbody>
-              <tfoot className="border-border bg-muted/20 border-t text-sm">
-                <tr>
-                  <td
-                    colSpan={2}
-                    className="text-muted-foreground px-4 py-2 text-right"
-                  >
-                    Items subtotal
-                  </td>
-                  <td className="px-4 py-2 text-right font-medium tabular-nums">
+              </div>
+
+              <div className="border-border bg-muted/20 space-y-1.5 border-t px-4 py-3 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Items subtotal</span>
+                  <span className="font-medium tabular-nums">
                     {formatRupees(summary.itemsSubtotal)}
-                  </td>
-                </tr>
-                <tr>
-                  <td
-                    colSpan={2}
-                    className="text-muted-foreground px-4 py-2 text-right"
-                  >
-                    Order discounts
-                  </td>
-                  <td className="px-4 py-2 text-right tabular-nums">
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Order discounts</span>
+                  <span className="tabular-nums">
                     {summary.totalDiscounts > 0
                       ? `-${formatRupees(summary.totalDiscounts)}`
                       : formatRupees(0)}
-                  </td>
-                </tr>
-                <tr>
-                  <td
-                    colSpan={2}
-                    className="text-muted-foreground px-4 py-2 text-right"
-                  >
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">
                     Delivery fees (on bill)
-                  </td>
-                  <td className="px-4 py-2 text-right tabular-nums">
+                  </span>
+                  <span className="tabular-nums">
                     {summary.totalDeliveryFeesOnBill > 0
                       ? `+${formatRupees(summary.totalDeliveryFeesOnBill)}`
                       : formatRupees(0)}
-                  </td>
-                </tr>
-                <tr className="border-border border-t font-semibold">
-                  <td colSpan={2} className="px-4 py-2.5 text-right">
-                    Billed total
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
+                  </span>
+                </div>
+                <div className="border-border flex justify-between border-t pt-2 font-semibold">
+                  <span>Billed total</span>
+                  <span className="tabular-nums">
                     {formatRupees(summary.billed)}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </>
         )}
       </CardContent>
     </Card>
@@ -373,7 +485,7 @@ const PaymentMethodCard = ({
         <CardTitle className="text-base">By payment method</CardTitle>
       </CardHeader>
       <CardContent className="p-0">
-        <div className="overflow-x-auto">
+        <div className="hidden overflow-x-auto md:block print:block">
           <table className="w-full text-sm">
             <thead className="border-border bg-muted/40 border-y text-left">
               <tr>
@@ -416,6 +528,36 @@ const PaymentMethodCard = ({
             </tfoot>
           </table>
         </div>
+
+        <div className="md:hidden print:hidden">
+          <div className="divide-border border-border divide-y border-t">
+            {rows.map((row) => (
+              <div
+                key={row.method}
+                className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"
+              >
+                <div>
+                  <div className="font-medium">
+                    {PAYMENT_METHOD_LABELS[row.method]}
+                  </div>
+                  <div className="text-muted-foreground text-xs tabular-nums">
+                    {row.count} {row.count === 1 ? "payment" : "payments"}
+                  </div>
+                </div>
+                <span className="font-medium tabular-nums">
+                  {formatRupees(row.total)}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="border-border bg-muted/20 flex items-center justify-between border-t px-4 py-2.5 text-sm font-semibold">
+            <span>
+              Collected total ({totalCount}{" "}
+              {totalCount === 1 ? "payment" : "payments"})
+            </span>
+            <span className="tabular-nums">{formatRupees(collected)}</span>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );
@@ -454,54 +596,88 @@ const CancelledPaymentsCard = ({
           No unrefunded payments on cancelled orders in this filter.
         </p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="border-border bg-muted/40 border-y text-left">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Order
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Customer
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Due
-                </th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">
-                  Held
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-border divide-y">
-              {orders.map((order) => (
-                <tr key={order.id}>
-                  <td className="px-4 py-2.5 font-medium whitespace-nowrap">
+        <>
+          <div className="hidden overflow-x-auto md:block print:block">
+            <table className="w-full text-sm">
+              <thead className="border-border bg-muted/40 border-y text-left">
+                <tr>
+                  <th scope="col" className="px-4 py-2 font-medium">
+                    Order
+                  </th>
+                  <th scope="col" className="px-4 py-2 font-medium">
+                    Customer
+                  </th>
+                  <th scope="col" className="px-4 py-2 font-medium">
+                    Due
+                  </th>
+                  <th scope="col" className="px-4 py-2 text-right font-medium">
+                    Held
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-border divide-y">
+                {orders.map((order) => (
+                  <tr key={order.id}>
+                    <td className="px-4 py-2.5 font-medium whitespace-nowrap">
+                      <Link
+                        to={`/orders/${order.id}`}
+                        className="text-primary hover:underline"
+                      >
+                        {order.orderNo}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <div>{order.customerName}</div>
+                      {order.customerPhone !== null && (
+                        <div className="text-muted-foreground text-xs">
+                          {order.customerPhone}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      {formatShortDate(order.dueOn)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-amber-700 tabular-nums dark:text-amber-400">
+                      {formatRupees(order.paid)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="divide-border border-border divide-y border-t md:hidden print:hidden">
+            {orders.map((order) => (
+              <div
+                key={order.id}
+                className="flex items-start justify-between gap-3 px-4 py-3 text-sm"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
                       to={`/orders/${order.id}`}
-                      className="text-primary hover:underline"
+                      className="text-primary font-mono text-xs font-semibold hover:underline"
                     >
                       {order.orderNo}
                     </Link>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <div>{order.customerName}</div>
-                    {order.customerPhone !== null && (
-                      <div className="text-muted-foreground text-xs">
-                        {order.customerPhone}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">
-                    {formatShortDate(order.dueOn)}
-                  </td>
-                  <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-amber-700 tabular-nums dark:text-amber-400">
-                    {formatRupees(order.paid)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    <span className="truncate font-medium">
+                      {order.customerName}
+                    </span>
+                  </div>
+                  <div className="text-muted-foreground text-xs">
+                    Due {formatShortDate(order.dueOn)}
+                    {order.customerPhone === null
+                      ? ""
+                      : ` · ${order.customerPhone}`}
+                  </div>
+                </div>
+                <span className="shrink-0 font-semibold text-amber-700 tabular-nums dark:text-amber-400">
+                  {formatRupees(order.paid)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
       )}
     </CardContent>
   </Card>

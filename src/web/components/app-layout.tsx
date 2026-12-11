@@ -4,20 +4,27 @@ import {
   BookOpenIcon,
   CalendarIcon,
   ChefHatIcon,
+  EllipsisIcon,
   Loader2Icon,
-  MenuIcon,
   PackageIcon,
+  PlusIcon,
   SettingsIcon,
   ShoppingBagIcon,
   UsersIcon,
   UtensilsCrossedIcon,
-  XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 
 import { ThemeSwitcher } from "@/components/theme-switcher";
-import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import {
   observeDbGeneration,
@@ -37,6 +44,15 @@ const NAV_ITEMS = [
   { to: "/help", label: "Help", icon: BookOpenIcon },
 ] as const;
 
+const MORE_NAV_ITEMS = [
+  { to: "/inventory", label: "Inventory", icon: PackageIcon },
+  { to: "/menu", label: "Menu", icon: UtensilsCrossedIcon },
+  { to: "/customers", label: "Customers", icon: UsersIcon },
+  { to: "/reports", label: "Reports", icon: BarChart3Icon },
+  { to: "/settings", label: "Settings", icon: SettingsIcon },
+  { to: "/help", label: "Help", icon: BookOpenIcon },
+] as const;
+
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
     "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
@@ -45,9 +61,49 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
       : "text-muted-foreground hover:bg-muted hover:text-foreground"
   );
 
+const bottomTabClass = (isActive: boolean) =>
+  cn(
+    "flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors",
+    isActive
+      ? "text-primary font-semibold"
+      : "text-muted-foreground hover:text-foreground"
+  );
+
 export const AppLayout = () => {
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const location = useLocation();
   const isRestoring = useMaintenanceMode();
+
+  const isOrdersActive =
+    location.pathname === "/orders" ||
+    (location.pathname.startsWith("/orders/") &&
+      location.pathname !== "/orders/new");
+
+  const isPrepActive = location.pathname.startsWith("/prep");
+  const isCalendarActive = location.pathname.startsWith("/calendar");
+  const isNewOrderActive = location.pathname === "/orders/new";
+
+  const isMoreActive =
+    moreOpen ||
+    MORE_NAV_ITEMS.some((item) => location.pathname.startsWith(item.to));
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(min-width: 768px)");
+
+    const handleChange = (event: MediaQueryListEvent): void => {
+      if (event.matches) {
+        setMoreOpen(false);
+      }
+    };
+
+    if (moreOpen) {
+      mediaQuery.addEventListener("change", handleChange);
+    }
+
+    return () => {
+      mediaQuery.removeEventListener("change", handleChange);
+    };
+  }, [moreOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,73 +157,32 @@ export const AppLayout = () => {
   return (
     <div className="bg-background text-foreground flex min-h-screen flex-col md:flex-row">
       <header className="border-border bg-card/85 sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] backdrop-blur-md md:hidden print:hidden">
-        <div className="flex h-14 items-center justify-between px-4">
+        <div className="flex h-12 items-center px-4">
           <NavLink
             to="/orders"
             className="flex items-center gap-2"
             onClick={() => {
-              setMobileNavOpen(false);
+              setMoreOpen(false);
             }}
           >
             <img
               src="/favicon.svg"
               alt=""
-              width={26}
-              height={26}
-              className="size-6.5 shrink-0"
+              width={24}
+              height={24}
+              className="size-6 shrink-0"
             />
             <div className="flex items-baseline gap-2">
-              <span className="text-lg font-semibold tracking-tight">kek</span>
+              <span className="text-base font-semibold tracking-tight">
+                kek
+              </span>
               <span className="text-muted-foreground text-xs">
                 Penny&apos;s Cakes
               </span>
             </div>
           </NavLink>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"}
-            aria-expanded={mobileNavOpen}
-            onClick={() => {
-              setMobileNavOpen((open) => !open);
-            }}
-          >
-            {mobileNavOpen ? <XIcon /> : <MenuIcon />}
-          </Button>
         </div>
       </header>
-
-      {mobileNavOpen && (
-        <nav
-          aria-label="Mobile navigation"
-          className="border-border bg-card border-b py-2 pr-[calc(0.75rem+env(safe-area-inset-right))] pl-[calc(0.75rem+env(safe-area-inset-left))] md:hidden print:hidden"
-        >
-          <ul className="grid grid-cols-2 gap-1">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-
-              return (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    className={navLinkClass}
-                    onClick={() => {
-                      setMobileNavOpen(false);
-                    }}
-                  >
-                    <Icon className="size-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </NavLink>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="border-border mt-2 border-t pt-2">
-            <ThemeSwitcher />
-          </div>
-        </nav>
-      )}
 
       <aside className="border-border bg-sidebar hidden w-56 shrink-0 border-r pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:sticky md:top-0 md:flex md:h-dvh md:flex-col print:hidden">
         <NavLink
@@ -214,7 +229,7 @@ export const AppLayout = () => {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 pt-5 pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(1.25rem+env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))] sm:pr-[calc(1.5rem+env(safe-area-inset-right))] sm:pl-[calc(1.5rem+env(safe-area-inset-left))] md:pt-6 md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] print:p-0">
+      <main className="min-w-0 flex-1 pt-4 pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))] sm:pr-[calc(1.5rem+env(safe-area-inset-right))] sm:pl-[calc(1.5rem+env(safe-area-inset-left))] md:pt-6 md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] print:p-0">
         <div className="mx-auto max-w-5xl print:max-w-none">
           {isRestoring && (
             <output
@@ -230,6 +245,119 @@ export const AppLayout = () => {
           <Outlet />
         </div>
       </main>
+
+      <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
+        <nav
+          aria-label="Mobile navigation"
+          className="border-border bg-card/95 fixed right-0 bottom-0 left-0 z-40 border-t pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-md md:hidden print:hidden"
+        >
+          <div className="flex h-16 items-stretch">
+            <Link
+              to="/orders"
+              className={bottomTabClass(isOrdersActive)}
+              aria-current={isOrdersActive ? "page" : undefined}
+              onClick={() => {
+                setMoreOpen(false);
+              }}
+            >
+              <ShoppingBagIcon className="size-5" />
+              <span>Orders</span>
+            </Link>
+
+            <Link
+              to="/prep"
+              className={bottomTabClass(isPrepActive)}
+              aria-current={isPrepActive ? "page" : undefined}
+              onClick={() => {
+                setMoreOpen(false);
+              }}
+            >
+              <ChefHatIcon className="size-5" />
+              <span>Prep</span>
+            </Link>
+
+            <Link
+              to="/calendar"
+              className={bottomTabClass(isCalendarActive)}
+              aria-current={isCalendarActive ? "page" : undefined}
+              onClick={() => {
+                setMoreOpen(false);
+              }}
+            >
+              <CalendarIcon className="size-5" />
+              <span>Calendar</span>
+            </Link>
+
+            <Link
+              to="/orders/new"
+              className="flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-medium"
+              aria-current={isNewOrderActive ? "page" : undefined}
+              onClick={() => {
+                setMoreOpen(false);
+              }}
+            >
+              <span
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-full shadow-xs transition-colors",
+                  isNewOrderActive
+                    ? "bg-primary text-primary-foreground ring-primary/30 ring-2"
+                    : "bg-primary text-primary-foreground hover:bg-primary/90"
+                )}
+              >
+                <PlusIcon className="size-4.5" />
+              </span>
+              <span className="text-primary font-semibold">New</span>
+            </Link>
+
+            <DialogTrigger asChild>
+              <button
+                type="button"
+                aria-label="More navigation options"
+                className={cn(bottomTabClass(isMoreActive), "cursor-pointer")}
+              >
+                <EllipsisIcon className="size-5" />
+                <span>More</span>
+              </button>
+            </DialogTrigger>
+          </div>
+        </nav>
+
+        <DialogContent className="top-auto bottom-[calc(4rem+env(safe-area-inset-bottom))] left-1/2 max-h-[calc(100dvh-5.5rem-env(safe-area-inset-bottom))] w-full max-w-none translate-x-[-50%] translate-y-0 overflow-y-auto rounded-t-2xl rounded-b-none border-x-0 border-b-0 p-4 shadow-lg md:hidden print:hidden">
+          <DialogHeader className="text-left">
+            <DialogTitle className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+              More
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Additional navigation links and theme settings.
+            </DialogDescription>
+          </DialogHeader>
+          <nav aria-label="More navigation">
+            <ul className="grid grid-cols-2 gap-1.5">
+              {MORE_NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+
+                return (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      className={navLinkClass}
+                      onClick={() => {
+                        setMoreOpen(false);
+                      }}
+                    >
+                      <Icon className="size-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+          <div className="border-border border-t pt-3">
+            <ThemeSwitcher />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

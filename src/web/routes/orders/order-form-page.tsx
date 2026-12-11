@@ -29,6 +29,7 @@ import type {
   SeasonWithVariants,
   StockItem,
 } from "@/lib/api";
+import { formatRupees } from "@/lib/format";
 import {
   DELIVERY_FEE_MODE_LABELS,
   DELIVERY_PARTNER_LABELS,
@@ -474,6 +475,59 @@ const OrderCustomerScheduleCard = ({
     </CardContent>
   </Card>
 );
+
+interface MobileOrderStickyBarProps {
+  existingOrderId: number | null;
+  liveMoney: ReturnType<typeof computeOrderMoney>;
+  isSubmitting: boolean;
+  errorMessage: string | null;
+}
+
+const MobileOrderStickyBar = ({
+  existingOrderId,
+  liveMoney,
+  isSubmitting,
+  errorMessage,
+}: MobileOrderStickyBarProps) => {
+  let submitLabel = "Save order";
+
+  if (isSubmitting) {
+    submitLabel = "Saving...";
+  } else if (existingOrderId !== null) {
+    submitLabel = "Save changes";
+  }
+
+  return (
+    <div className="border-border bg-card/95 fixed right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 z-30 border-t px-4 py-2.5 shadow-sm backdrop-blur-md md:bottom-0 md:left-56 md:pb-[calc(0.625rem+env(safe-area-inset-bottom))] lg:hidden">
+      <div className="mx-auto max-w-5xl space-y-1.5">
+        {errorMessage === null ? null : (
+          <p className="text-destructive truncate text-xs font-medium">
+            {errorMessage}
+          </p>
+        )}
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 text-xs tabular-nums">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-muted-foreground">Total</span>
+              <span className="text-sm font-semibold">
+                {formatRupees(liveMoney.total)}
+              </span>
+            </div>
+            <div className="text-muted-foreground">
+              {liveMoney.isOverpaid
+                ? `Overpaid by ${formatRupees(liveMoney.overpaidBy)}`
+                : `Balance ${formatRupees(liveMoney.balance)}`}
+            </div>
+          </div>
+
+          <Button type="submit" disabled={isSubmitting} className="shrink-0">
+            {submitLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 interface OrderFormContentProps {
   existingOrder: OrderDetail | null;
@@ -1014,6 +1068,7 @@ const OrderFormContent = ({
 
     if (!built.ok) {
       setErrorMessage(built.error);
+      window.scrollTo({ top: 0, behavior: "smooth" });
 
       return;
     }
@@ -1038,8 +1093,14 @@ const OrderFormContent = ({
   const isSubmitting =
     duplicateCheckMutation.isPending || saveMutation.isPending;
 
+  const effectiveErrorMessage = errorMessage ?? backgroundError;
+
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-6">
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      className="space-y-6 pb-20 lg:pb-0"
+    >
       <div className="space-y-1">
         <Link
           to={
@@ -1066,7 +1127,7 @@ const OrderFormContent = ({
         isCancelled={isCancelled}
         isCompleted={isCompleted}
         conflictDetected={conflictDetected}
-        errorMessage={errorMessage ?? backgroundError}
+        errorMessage={effectiveErrorMessage}
         onReloadConflict={onReloadConflict}
       />
 
@@ -1201,6 +1262,13 @@ const OrderFormContent = ({
           />
         </div>
       </div>
+
+      <MobileOrderStickyBar
+        existingOrderId={existingOrder?.id ?? null}
+        liveMoney={liveMoney}
+        isSubmitting={isSubmitting}
+        errorMessage={effectiveErrorMessage}
+      />
 
       <DuplicateCheckDialog
         open={duplicateDialogOpen}

@@ -7,6 +7,7 @@ import {
   CheckIcon,
   CopyIcon,
   ExternalLinkIcon,
+  MoreHorizontalIcon,
   PackageCheckIcon,
   PencilIcon,
   PlusIcon,
@@ -26,6 +27,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { WhatsAppFallbackDialog } from "@/components/whatsapp-fallback-dialog";
 import {
   api,
@@ -401,6 +410,8 @@ const OrderHeaderActions = ({
   onOpenCancel,
   onOpenDelete,
 }: OrderHeaderActionsProps) => {
+  const [moreOpen, setMoreOpen] = useState(false);
+
   const canPack = canPerformOrderAction(order.derivedStatus, "pack_line");
   const canComplete = canPerformOrderAction(order.derivedStatus, "complete");
   const canReopen = canPerformOrderAction(order.derivedStatus, "reopen");
@@ -408,114 +419,225 @@ const OrderHeaderActions = ({
   const canRestore = canPerformOrderAction(order.derivedStatus, "restore");
 
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        disabled={!canCopyWhatsApp}
-        onClick={onCopyWhatsApp}
-      >
-        {copied ? (
-          <>
-            <CheckIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
-            Copied
-          </>
-        ) : (
-          <>
-            <CopyIcon className="size-4" />
-            Copy for WhatsApp
-          </>
-        )}
-      </Button>
+    <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
+      <div className="flex flex-wrap gap-2">
+        {canPack && hasUnpacked ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isBusy}
+            onClick={onPackAll}
+          >
+            <PackageCheckIcon className="size-4" />
+            Pack all
+          </Button>
+        ) : null}
 
-      {whatsappUrl === null ? null : (
+        {canComplete ? (
+          <Button type="button" disabled={isBusy} onClick={onOpenComplete}>
+            <CheckCircle2Icon className="size-4" />
+            Mark completed
+          </Button>
+        ) : null}
+
         <Button asChild variant="outline">
-          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
-            <ExternalLinkIcon className="size-4" />
-            Open in WhatsApp
-          </a>
+          <Link to={`/orders/${order.id}/edit`}>
+            <PencilIcon className="size-4" />
+            Edit
+          </Link>
         </Button>
-      )}
 
-      <Button asChild variant="outline">
-        <Link to={`/print/slips?ids=${order.id}`}>
-          <PrinterIcon className="size-4" />
-          Print slip
-        </Link>
-      </Button>
-
-      {canPack && hasUnpacked ? (
         <Button
           type="button"
           variant="outline"
-          disabled={isBusy}
-          onClick={onPackAll}
+          disabled={!canCopyWhatsApp}
+          onClick={onCopyWhatsApp}
         >
-          <PackageCheckIcon className="size-4" />
-          Pack all
+          {copied ? (
+            <>
+              <CheckIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
+              Copied
+            </>
+          ) : (
+            <>
+              <CopyIcon className="size-4" />
+              Copy for WhatsApp
+            </>
+          )}
         </Button>
-      ) : null}
 
-      {canComplete ? (
-        <Button type="button" disabled={isBusy} onClick={onOpenComplete}>
-          <CheckCircle2Icon className="size-4" />
-          Mark completed
-        </Button>
-      ) : null}
+        <DialogTrigger asChild>
+          <Button type="button" variant="outline" className="md:hidden">
+            <MoreHorizontalIcon className="size-4" />
+            More
+          </Button>
+        </DialogTrigger>
 
-      {canReopen ? (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isBusy}
-          onClick={onReopen}
-        >
-          <CheckCheckIcon className="size-4" />
-          Reopen
-        </Button>
-      ) : null}
+        <div className="hidden md:contents">
+          {whatsappUrl === null ? null : (
+            <Button asChild variant="outline">
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+                <ExternalLinkIcon className="size-4" />
+                Open in WhatsApp
+              </a>
+            </Button>
+          )}
 
-      <Button asChild variant="outline">
-        <Link to={`/orders/${order.id}/edit`}>
-          <PencilIcon className="size-4" />
-          Edit
-        </Link>
-      </Button>
+          <Button asChild variant="outline">
+            <Link to={`/print/slips?ids=${order.id}`}>
+              <PrinterIcon className="size-4" />
+              Print slip
+            </Link>
+          </Button>
 
-      {canRestore ? (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isBusy}
-          onClick={onRestore}
-        >
-          <RotateCcwIcon className="size-4" />
-          Restore
-        </Button>
-      ) : null}
+          {canReopen ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isBusy}
+              onClick={onReopen}
+            >
+              <CheckCheckIcon className="size-4" />
+              Reopen
+            </Button>
+          ) : null}
 
-      {canCancel ? (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isBusy}
-          onClick={onOpenCancel}
-        >
-          <BanIcon className="size-4" />
-          Cancel order
-        </Button>
-      ) : null}
+          {canRestore ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isBusy}
+              onClick={onRestore}
+            >
+              <RotateCcwIcon className="size-4" />
+              Restore
+            </Button>
+          ) : null}
 
-      <Button
-        type="button"
-        variant="destructive"
-        disabled={isBusy}
-        onClick={onOpenDelete}
-      >
-        <Trash2Icon className="size-4" />
-        Delete
-      </Button>
-    </div>
+          {canCancel ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isBusy}
+              onClick={onOpenCancel}
+            >
+              <BanIcon className="size-4" />
+              Cancel order
+            </Button>
+          ) : null}
+
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={isBusy}
+            onClick={onOpenDelete}
+          >
+            <Trash2Icon className="size-4" />
+            Delete
+          </Button>
+        </div>
+      </div>
+
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>More actions</DialogTitle>
+          <DialogDescription>{order.orderNo}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-2">
+          {whatsappUrl === null ? null : (
+            <Button
+              asChild
+              variant="outline"
+              className="justify-start"
+              onClick={() => {
+                setMoreOpen(false);
+              }}
+            >
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+                <ExternalLinkIcon className="size-4" />
+                Open in WhatsApp
+              </a>
+            </Button>
+          )}
+
+          <Button
+            asChild
+            variant="outline"
+            className="justify-start"
+            onClick={() => {
+              setMoreOpen(false);
+            }}
+          >
+            <Link to={`/print/slips?ids=${order.id}`}>
+              <PrinterIcon className="size-4" />
+              Print slip
+            </Link>
+          </Button>
+
+          {canReopen ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="justify-start"
+              disabled={isBusy}
+              onClick={() => {
+                setMoreOpen(false);
+                onReopen();
+              }}
+            >
+              <CheckCheckIcon className="size-4" />
+              Reopen
+            </Button>
+          ) : null}
+
+          {canRestore ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="justify-start"
+              disabled={isBusy}
+              onClick={() => {
+                setMoreOpen(false);
+                onRestore();
+              }}
+            >
+              <RotateCcwIcon className="size-4" />
+              Restore
+            </Button>
+          ) : null}
+
+          {canCancel ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="justify-start"
+              disabled={isBusy}
+              onClick={() => {
+                setMoreOpen(false);
+                onOpenCancel();
+              }}
+            >
+              <BanIcon className="size-4" />
+              Cancel order
+            </Button>
+          ) : null}
+
+          <Button
+            type="button"
+            variant="destructive"
+            className="justify-start"
+            disabled={isBusy}
+            onClick={() => {
+              setMoreOpen(false);
+              onOpenDelete();
+            }}
+          >
+            <Trash2Icon className="size-4" />
+            Delete
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 

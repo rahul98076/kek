@@ -26,6 +26,7 @@ import {
   PrinterIcon,
   RotateCcwIcon,
   SearchIcon,
+  SlidersHorizontalIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -112,6 +113,40 @@ const hasActiveFilters = (filters: OrderListFilters): boolean =>
   filters.fulfilment.length > 0 ||
   filters.egglessOnly ||
   filters.search.trim().length > 0;
+
+const countSecondaryFilters = (filters: OrderListFilters): number => {
+  let count = 0;
+
+  if (filters.seasonId.length > 0) {
+    count += 1;
+  }
+
+  if (filters.status.length > 0) {
+    count += 1;
+  }
+
+  if (filters.dueFrom.length > 0) {
+    count += 1;
+  }
+
+  if (filters.dueTo.length > 0) {
+    count += 1;
+  }
+
+  if (filters.paymentStatus.length > 0) {
+    count += 1;
+  }
+
+  if (filters.fulfilment.length > 0) {
+    count += 1;
+  }
+
+  if (filters.egglessOnly) {
+    count += 1;
+  }
+
+  return count;
+};
 
 const buildOrdersQueryParams = (filters: OrderListFilters) => {
   const query: Record<string, string> = {};
@@ -740,6 +775,260 @@ const OrdersActionDialogs = ({
   </>
 );
 
+interface OrdersFilterCardProps {
+  filters: OrderListFilters;
+  seasons: readonly { id: number; name: string }[];
+  onChangeFilters: (
+    updater: (prev: OrderListFilters) => OrderListFilters
+  ) => void;
+  onResetFilters: () => void;
+}
+
+const OrdersFilterCard = ({
+  filters,
+  seasons,
+  onChangeFilters,
+  onResetFilters,
+}: OrdersFilterCardProps) => {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const secondaryFilterCount = countSecondaryFilters(filters);
+  const anyFilterActive = hasActiveFilters(filters);
+
+  return (
+    <Card>
+      <CardContent className="space-y-3 py-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="orders-search" className="text-xs">
+              Search
+            </Label>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <SearchIcon className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" />
+                <Input
+                  id="orders-search"
+                  value={filters.search}
+                  onChange={(event) => {
+                    onChangeFilters((prev) => ({
+                      ...prev,
+                      search: event.target.value,
+                    }));
+                  }}
+                  placeholder="Order no, customer, phone, item, notes..."
+                  className="pl-8"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant={
+                  mobileFiltersOpen || secondaryFilterCount > 0
+                    ? "secondary"
+                    : "outline"
+                }
+                aria-expanded={mobileFiltersOpen}
+                className="shrink-0 md:hidden"
+                onClick={() => {
+                  setMobileFiltersOpen((open) => !open);
+                }}
+              >
+                <SlidersHorizontalIcon className="size-3.5" />
+                <span>
+                  Filters
+                  {secondaryFilterCount > 0 ? ` (${secondaryFilterCount})` : ""}
+                </span>
+              </Button>
+              {anyFilterActive ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0 px-2 md:hidden"
+                  onClick={onResetFilters}
+                >
+                  Clear
+                </Button>
+              ) : null}
+            </div>
+          </div>
+
+          <div
+            className={
+              mobileFiltersOpen ? "space-y-1" : "hidden space-y-1 md:block"
+            }
+          >
+            <Label htmlFor="filter-season" className="text-xs">
+              Season
+            </Label>
+            <NativeSelect
+              id="filter-season"
+              value={filters.seasonId}
+              onChange={(event) => {
+                onChangeFilters((prev) => ({
+                  ...prev,
+                  seasonId: event.target.value,
+                }));
+              }}
+            >
+              <option value="">All seasons</option>
+              {seasons.map((season) => (
+                <option key={season.id} value={String(season.id)}>
+                  {season.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+
+          <div
+            className={
+              mobileFiltersOpen ? "space-y-1" : "hidden space-y-1 md:block"
+            }
+          >
+            <Label htmlFor="filter-status" className="text-xs">
+              Order status
+            </Label>
+            <NativeSelect
+              id="filter-status"
+              value={filters.status}
+              onChange={(event) => {
+                onChangeFilters((prev) => ({
+                  ...prev,
+                  status: event.target.value,
+                }));
+              }}
+            >
+              <option value="">All statuses</option>
+              {DERIVED_ORDER_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {DERIVED_ORDER_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        </div>
+
+        <div
+          className={
+            mobileFiltersOpen
+              ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5"
+              : "hidden grid-cols-1 gap-3 sm:grid-cols-2 md:grid lg:grid-cols-5"
+          }
+        >
+          <div className="space-y-1">
+            <Label htmlFor="filter-due-from" className="text-xs">
+              Due from
+            </Label>
+            <Input
+              id="filter-due-from"
+              type="date"
+              value={filters.dueFrom}
+              onChange={(event) => {
+                onChangeFilters((prev) => ({
+                  ...prev,
+                  dueFrom: event.target.value,
+                }));
+              }}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="filter-due-to" className="text-xs">
+              Due to
+            </Label>
+            <Input
+              id="filter-due-to"
+              type="date"
+              value={filters.dueTo}
+              onChange={(event) => {
+                onChangeFilters((prev) => ({
+                  ...prev,
+                  dueTo: event.target.value,
+                }));
+              }}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="filter-payment" className="text-xs">
+              Payment status
+            </Label>
+            <NativeSelect
+              id="filter-payment"
+              value={filters.paymentStatus}
+              onChange={(event) => {
+                onChangeFilters((prev) => ({
+                  ...prev,
+                  paymentStatus: event.target.value,
+                }));
+              }}
+            >
+              <option value="">All payments</option>
+              {PAYMENT_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {PAYMENT_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="filter-fulfilment" className="text-xs">
+              Fulfilment
+            </Label>
+            <NativeSelect
+              id="filter-fulfilment"
+              value={filters.fulfilment}
+              onChange={(event) => {
+                onChangeFilters((prev) => ({
+                  ...prev,
+                  fulfilment: event.target.value,
+                }));
+              }}
+            >
+              <option value="">Pickup &amp; delivery</option>
+              {FULFILMENT_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {FULFILMENT_LABELS[type]}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+
+          <div className="flex items-end justify-between gap-2 pb-1">
+            <label
+              htmlFor="filter-eggless"
+              className="flex cursor-pointer items-center gap-2 text-sm"
+            >
+              <Checkbox
+                id="filter-eggless"
+                checked={filters.egglessOnly}
+                onCheckedChange={(checked) => {
+                  onChangeFilters((prev) => ({
+                    ...prev,
+                    egglessOnly: checked === true,
+                  }));
+                }}
+              />
+              <span>Eggless only</span>
+            </label>
+
+            {anyFilterActive ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={onResetFilters}
+              >
+                Clear
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+};
+
 export const OrdersPage = () => {
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<OrderListFilters>(INITIAL_FILTERS);
@@ -931,192 +1220,14 @@ export const OrdersPage = () => {
         </div>
       </div>
 
-      <Card>
-        <CardContent className="space-y-3 py-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="orders-search" className="text-xs">
-                Search
-              </Label>
-              <div className="relative">
-                <SearchIcon className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" />
-                <Input
-                  id="orders-search"
-                  value={filters.search}
-                  onChange={(event) => {
-                    setFilters((prev) => ({
-                      ...prev,
-                      search: event.target.value,
-                    }));
-                  }}
-                  placeholder="Order no, customer, phone, item, notes..."
-                  className="pl-8"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="filter-season" className="text-xs">
-                Season
-              </Label>
-              <NativeSelect
-                id="filter-season"
-                value={filters.seasonId}
-                onChange={(event) => {
-                  setFilters((prev) => ({
-                    ...prev,
-                    seasonId: event.target.value,
-                  }));
-                }}
-              >
-                <option value="">All seasons</option>
-                {(seasonsQuery.data ?? []).map((season) => (
-                  <option key={season.id} value={String(season.id)}>
-                    {season.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="filter-status" className="text-xs">
-                Order status
-              </Label>
-              <NativeSelect
-                id="filter-status"
-                value={filters.status}
-                onChange={(event) => {
-                  setFilters((prev) => ({
-                    ...prev,
-                    status: event.target.value,
-                  }));
-                }}
-              >
-                <option value="">All statuses</option>
-                {DERIVED_ORDER_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {DERIVED_ORDER_STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="space-y-1">
-              <Label htmlFor="filter-due-from" className="text-xs">
-                Due from
-              </Label>
-              <Input
-                id="filter-due-from"
-                type="date"
-                value={filters.dueFrom}
-                onChange={(event) => {
-                  setFilters((prev) => ({
-                    ...prev,
-                    dueFrom: event.target.value,
-                  }));
-                }}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="filter-due-to" className="text-xs">
-                Due to
-              </Label>
-              <Input
-                id="filter-due-to"
-                type="date"
-                value={filters.dueTo}
-                onChange={(event) => {
-                  setFilters((prev) => ({
-                    ...prev,
-                    dueTo: event.target.value,
-                  }));
-                }}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="filter-payment" className="text-xs">
-                Payment status
-              </Label>
-              <NativeSelect
-                id="filter-payment"
-                value={filters.paymentStatus}
-                onChange={(event) => {
-                  setFilters((prev) => ({
-                    ...prev,
-                    paymentStatus: event.target.value,
-                  }));
-                }}
-              >
-                <option value="">All payments</option>
-                {PAYMENT_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {PAYMENT_STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="filter-fulfilment" className="text-xs">
-                Fulfilment
-              </Label>
-              <NativeSelect
-                id="filter-fulfilment"
-                value={filters.fulfilment}
-                onChange={(event) => {
-                  setFilters((prev) => ({
-                    ...prev,
-                    fulfilment: event.target.value,
-                  }));
-                }}
-              >
-                <option value="">Pickup &amp; delivery</option>
-                {FULFILMENT_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {FULFILMENT_LABELS[type]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-
-            <div className="flex items-end justify-between gap-2 pb-1">
-              <label
-                htmlFor="filter-eggless"
-                className="flex cursor-pointer items-center gap-2 text-sm"
-              >
-                <Checkbox
-                  id="filter-eggless"
-                  checked={filters.egglessOnly}
-                  onCheckedChange={(checked) => {
-                    setFilters((prev) => ({
-                      ...prev,
-                      egglessOnly: checked === true,
-                    }));
-                  }}
-                />
-                <span>Eggless only</span>
-              </label>
-
-              {hasActiveFilters(filters) ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setFilters(INITIAL_FILTERS);
-                  }}
-                >
-                  Clear
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <OrdersFilterCard
+        filters={filters}
+        seasons={seasonsQuery.data ?? []}
+        onChangeFilters={setFilters}
+        onResetFilters={() => {
+          setFilters(INITIAL_FILTERS);
+        }}
+      />
 
       <ErrorBanner message={actionError ?? settingsError} />
       <NegativeStockBanner
