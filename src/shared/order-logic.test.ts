@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   deriveOrderStatus,
   extractPhoneSearchDigits,
+  findRepeatedOrderLines,
   formatOrderNo,
   hasSameVariantMultiset,
   normalizeName,
@@ -123,5 +124,49 @@ describe("hasSameVariantMultiset", () => {
         [{ variantId: null, quantity: 1 }]
       )
     ).toBe(false);
+  });
+});
+
+describe("findRepeatedOrderLines", () => {
+  it("flags repeated menu variants by variantId and custom items by normalized name and eggless flag", () => {
+    expect(
+      findRepeatedOrderLines([
+        { variantId: 10, nameSnapshot: "Nevries 1 dozen", isEggless: false },
+        { variantId: 10, nameSnapshot: "Nevries 1 dozen", isEggless: false },
+        { variantId: 10, nameSnapshot: "Nevries 1 dozen", isEggless: false },
+        { variantId: 11, nameSnapshot: "Marzipan 250g", isEggless: false },
+        { variantId: null, nameSnapshot: "Custom  Box", isEggless: true },
+        { variantId: null, nameSnapshot: "custom box", isEggless: true },
+        { variantId: null, nameSnapshot: "custom box", isEggless: false },
+        { variantId: null, nameSnapshot: "custom box", isEggless: false },
+      ])
+    ).toEqual([
+      { label: "Nevries 1 dozen", count: 3 },
+      { label: "Custom  Box (Eggless)", count: 2 },
+      { label: "custom box", count: 2 },
+    ]);
+
+    expect(
+      findRepeatedOrderLines([
+        { variantId: null, nameSnapshot: "Eggless sampler", isEggless: true },
+        { variantId: null, nameSnapshot: "Eggless sampler", isEggless: true },
+        { variantId: null, nameSnapshot: "Eggless sampler", isEggless: false },
+        { variantId: null, nameSnapshot: "Eggless sampler", isEggless: false },
+      ])
+    ).toEqual([
+      { label: "Eggless sampler (Eggless)", count: 2 },
+      { label: "Eggless sampler (Regular)", count: 2 },
+    ]);
+  });
+
+  it("ignores unique lines and blank custom line names", () => {
+    expect(
+      findRepeatedOrderLines([
+        { variantId: 1, nameSnapshot: "Item A", isEggless: false },
+        { variantId: 2, nameSnapshot: "Item B", isEggless: false },
+        { variantId: null, nameSnapshot: "   ", isEggless: false },
+        { variantId: null, nameSnapshot: "", isEggless: false },
+      ])
+    ).toEqual([]);
   });
 });

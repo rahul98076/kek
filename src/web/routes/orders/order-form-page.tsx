@@ -72,6 +72,7 @@ import type {
   DraftNewCustomer,
   DraftPayment,
 } from "./order-form-types";
+import { RepeatedLinesHint } from "./repeated-lines-hint";
 
 const EMPTY_NEW_CUSTOMER: DraftNewCustomer = {
   name: "",
@@ -1142,7 +1143,8 @@ const OrderFormContent = ({
             <CardHeader>
               <CardTitle className="text-base">Items</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              <RepeatedLinesHint lines={lines} />
               <LineItemEditor
                 lines={lines}
                 products={products}

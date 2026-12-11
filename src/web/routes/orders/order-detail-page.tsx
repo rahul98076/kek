@@ -69,6 +69,7 @@ import {
   NegativeStockBanner,
 } from "./order-action-dialogs";
 import { PaymentDialog } from "./payment-dialog";
+import { RepeatedLinesHint } from "./repeated-lines-hint";
 
 const hasText = (value: string | null): value is string =>
   value !== null && value.length > 0;
@@ -249,108 +250,111 @@ const OrderItemsCard = ({
           </Button>
         ) : null}
       </CardHeader>
-      <CardContent className="divide-border divide-y">
-        {order.lines.map((line) => {
-          const isPacked = line.packedAt !== null;
+      <CardContent className="space-y-3">
+        <RepeatedLinesHint lines={order.lines} />
+        <div className="divide-border divide-y">
+          {order.lines.map((line) => {
+            const isPacked = line.packedAt !== null;
 
-          const weightSummary = formatLineWeightSummary({
-            quantity: line.quantity,
-            isBox: line.isBox,
-            isCustomBox: line.isCustomBox,
-            components: line.components.map((component) => ({
-              quantityPerUnit: component.quantityPerUnit,
-              unit: component.stockItemUnit,
-              group: component.stockItemGroup,
-            })),
-          });
+            const weightSummary = formatLineWeightSummary({
+              quantity: line.quantity,
+              isBox: line.isBox,
+              isCustomBox: line.isCustomBox,
+              components: line.components.map((component) => ({
+                quantityPerUnit: component.quantityPerUnit,
+                unit: component.stockItemUnit,
+                group: component.stockItemGroup,
+              })),
+            });
 
-          return (
-            <div
-              key={line.id}
-              className="space-y-1.5 py-3 first:pt-0 last:pb-0"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex items-start gap-2.5">
-                  {canTogglePack ? (
-                    <label
-                      htmlFor={`pack-line-${line.id}`}
-                      className="mt-0.5 flex cursor-pointer items-center"
-                    >
-                      <Checkbox
-                        id={`pack-line-${line.id}`}
-                        checked={isPacked}
-                        disabled={isPackingBusy}
-                        aria-label={
-                          isPacked
-                            ? `Unpack ${line.nameSnapshot}`
-                            : `Pack ${line.nameSnapshot}`
-                        }
-                        onCheckedChange={() => {
-                          onToggleLinePack(line);
-                        }}
-                      />
-                    </label>
-                  ) : null}
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 font-medium">
-                      <span>
-                        {line.quantity} × {line.nameSnapshot}
-                      </span>
-                      {isPacked ? (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
-                        >
-                          Packed
-                        </Badge>
-                      ) : null}
-                      {line.isEggless ? <EgglessBadge /> : null}
-                      {line.isCustomBox ? (
-                        <Badge variant="secondary">Custom box</Badge>
-                      ) : null}
-                      {line.variantId === null && !line.isCustomBox ? (
-                        <Badge variant="outline">Custom item</Badge>
-                      ) : null}
-                    </div>
-                    <div className="text-muted-foreground text-xs tabular-nums">
-                      {weightSummary === null ? "" : `${weightSummary} · `}
-                      {formatRupees(line.unitPrice)} each
-                      {line.packedAt === null
-                        ? ""
-                        : ` · Packed ${formatTimestamp(line.packedAt)}`}
+            return (
+              <div
+                key={line.id}
+                className="space-y-1.5 py-3 first:pt-0 last:pb-0"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    {canTogglePack ? (
+                      <label
+                        htmlFor={`pack-line-${line.id}`}
+                        className="mt-0.5 flex cursor-pointer items-center"
+                      >
+                        <Checkbox
+                          id={`pack-line-${line.id}`}
+                          checked={isPacked}
+                          disabled={isPackingBusy}
+                          aria-label={
+                            isPacked
+                              ? `Unpack ${line.nameSnapshot}`
+                              : `Pack ${line.nameSnapshot}`
+                          }
+                          onCheckedChange={() => {
+                            onToggleLinePack(line);
+                          }}
+                        />
+                      </label>
+                    ) : null}
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 font-medium">
+                        <span>
+                          {line.quantity} × {line.nameSnapshot}
+                        </span>
+                        {isPacked ? (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+                          >
+                            Packed
+                          </Badge>
+                        ) : null}
+                        {line.isEggless ? <EgglessBadge /> : null}
+                        {line.isCustomBox ? (
+                          <Badge variant="secondary">Custom box</Badge>
+                        ) : null}
+                        {line.variantId === null && !line.isCustomBox ? (
+                          <Badge variant="outline">Custom item</Badge>
+                        ) : null}
+                      </div>
+                      <div className="text-muted-foreground text-xs tabular-nums">
+                        {weightSummary === null ? "" : `${weightSummary} · `}
+                        {formatRupees(line.unitPrice)} each
+                        {line.packedAt === null
+                          ? ""
+                          : ` · Packed ${formatTimestamp(line.packedAt)}`}
+                      </div>
                     </div>
                   </div>
+                  <div className="font-semibold tabular-nums">
+                    {formatRupees(line.quantity * line.unitPrice)}
+                  </div>
                 </div>
-                <div className="font-semibold tabular-nums">
-                  {formatRupees(line.quantity * line.unitPrice)}
-                </div>
+
+                {line.components.length > 0 ? (
+                  <div className="text-muted-foreground flex flex-wrap gap-1.5 text-xs">
+                    {line.components.map((component) => (
+                      <span
+                        key={component.stockItemId}
+                        className="bg-muted rounded px-2 py-0.5"
+                      >
+                        {formatComponent(
+                          component.quantityPerUnit,
+                          component.stockItemUnit,
+                          component.stockItemName
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+                {hasText(line.notes) ? (
+                  <p className="text-muted-foreground text-xs">
+                    Note: {line.notes}
+                  </p>
+                ) : null}
               </div>
-
-              {line.components.length > 0 ? (
-                <div className="text-muted-foreground flex flex-wrap gap-1.5 text-xs">
-                  {line.components.map((component) => (
-                    <span
-                      key={component.stockItemId}
-                      className="bg-muted rounded px-2 py-0.5"
-                    >
-                      {formatComponent(
-                        component.quantityPerUnit,
-                        component.stockItemUnit,
-                        component.stockItemName
-                      )}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-
-              {hasText(line.notes) ? (
-                <p className="text-muted-foreground text-xs">
-                  Note: {line.notes}
-                </p>
-              ) : null}
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </CardContent>
     </Card>
   );

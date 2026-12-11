@@ -207,3 +207,98 @@ export const formatVariantSnapshotName = (
   isEggless
     ? `${productName} (Eggless) ${variantLabel}`
     : `${productName} ${variantLabel}`;
+
+export interface RepeatedOrderLineInput {
+  variantId: number | null;
+  nameSnapshot: string;
+  isEggless: boolean;
+}
+
+export interface RepeatedOrderLineGroup {
+  label: string;
+  count: number;
+}
+
+const getRepeatedLineKey = (line: RepeatedOrderLineInput): string | null => {
+  if (line.variantId !== null) {
+    return `variant:${line.variantId}`;
+  }
+
+  const normalized = normalizeName(line.nameSnapshot);
+
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  return `custom:${normalized}:${line.isEggless ? "1" : "0"}`;
+};
+
+const EGGLESS_LABEL_RE = /\beggless\b/iu;
+
+const formatRepeatedLineLabel = (line: RepeatedOrderLineInput): string => {
+  const trimmed = line.nameSnapshot.trim();
+  const baseLabel = trimmed.length > 0 ? trimmed : "Unnamed item";
+
+  if (
+    line.variantId === null &&
+    line.isEggless &&
+    !EGGLESS_LABEL_RE.test(baseLabel)
+  ) {
+    return `${baseLabel} (Eggless)`;
+  }
+
+  return baseLabel;
+};
+
+interface InternalRepeatedGroup {
+  label: string;
+  count: number;
+  isEggless: boolean;
+}
+
+/**
+ * Detects identical items appearing 2+ times on the same order
+ * (same `variantId` when non-null, or same normalized `nameSnapshot` + `isEggless` when custom).
+ */
+export const findRepeatedOrderLines = (
+  lines: readonly RepeatedOrderLineInput[]
+): RepeatedOrderLineGroup[] => {
+  const groups = new Map<string, InternalRepeatedGroup>();
+
+  for (const line of lines) {
+    const key = getRepeatedLineKey(line);
+
+    if (key === null) {
+      continue;
+    }
+
+    const existing = groups.get(key);
+
+    if (existing === undefined) {
+      groups.set(key, {
+        label: formatRepeatedLineLabel(line),
+        count: 1,
+        isEggless: line.isEggless,
+      });
+    } else {
+      existing.count += 1;
+    }
+  }
+
+  const repeated = [...groups.values()].filter((group) => group.count >= 2);
+  const labelCounts = new Map<string, number>();
+
+  for (const group of repeated) {
+    labelCounts.set(group.label, (labelCounts.get(group.label) ?? 0) + 1);
+  }
+
+  return repeated.map((group) => {
+    const hasCollision = (labelCounts.get(group.label) ?? 0) > 1;
+    const qualifier = group.isEggless ? " (Eggless)" : " (Regular)";
+
+    return {
+      label: hasCollision ? `${group.label}${qualifier}` : group.label,
+      count: group.count,
+    };
+  });
+};
