@@ -7,6 +7,7 @@ import {
   RotateCcwIcon,
 } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 
 import { EgglessBadge } from "@/components/status-badges";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,7 @@ import { ErrorBanner } from "@/routes/menu/form-controls";
 
 import { STOCK_GROUPS } from "../../../shared/domain";
 import type { StockGroup } from "../../../shared/domain";
+import { isValidIsoDate } from "../../../shared/menu";
 import { addDaysIso, todayInKolkata } from "../../../shared/order-logic";
 import {
   collectContributorsUpToDate,
@@ -66,6 +68,32 @@ interface CustomRange {
   from: string;
   to: string;
 }
+
+const parsePrepViewParam = (raw: string | null): PrepViewMode | null => {
+  if (raw === "by-day" || raw === "by-item") {
+    return raw;
+  }
+
+  return null;
+};
+
+const parsePrepRangeParams = (
+  fromRaw: string | null,
+  toRaw: string | null
+): CustomRange | null => {
+  if (fromRaw === null || toRaw === null) {
+    return null;
+  }
+
+  const from = fromRaw.trim();
+  const to = toRaw.trim();
+
+  if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) {
+    return null;
+  }
+
+  return { from, to };
+};
 
 type ItemDrilldownScope =
   | { kind: "overdue" }
@@ -1025,13 +1053,74 @@ const isPrepPrintReady = (
   settingsReady: boolean
 ): boolean => prepSuccess && prepFetchStatus === "idle" && settingsReady;
 
-export const PrepPage = () => {
-  const [viewMode, setViewMode] = useState<PrepViewMode>(readStoredPrepView);
-  const [customRange, setCustomRange] = useState<CustomRange | null>(null);
-  const [showNoDemand, setShowNoDemand] = useState(false);
+const usePrepUrlState = () => {
+  const [searchParams] = useSearchParams();
+  const currentSearchKey = searchParams.toString();
+
+  const [appliedSearchKey, setAppliedSearchKey] = useState(currentSearchKey);
+
+  const [viewMode, setViewMode] = useState<PrepViewMode>(
+    () => parsePrepViewParam(searchParams.get("view")) ?? readStoredPrepView()
+  );
+
+  const [customRange, setCustomRange] = useState<CustomRange | null>(() =>
+    parsePrepRangeParams(searchParams.get("from"), searchParams.get("to"))
+  );
 
   const [drilldownSelection, setDrilldownSelection] =
     useState<PrepDrilldownSelection | null>(null);
+
+  if (appliedSearchKey !== currentSearchKey) {
+    setAppliedSearchKey(currentSearchKey);
+
+    const viewRaw = searchParams.get("view");
+    const fromRaw = searchParams.get("from");
+    const toRaw = searchParams.get("to");
+
+    if (viewRaw === null) {
+      setViewMode(readStoredPrepView());
+    } else {
+      const nextView = parsePrepViewParam(viewRaw);
+
+      if (nextView !== null) {
+        setViewMode(nextView);
+      }
+    }
+
+    if (fromRaw === null && toRaw === null) {
+      setCustomRange(null);
+    } else {
+      const nextRange = parsePrepRangeParams(fromRaw, toRaw);
+
+      if (nextRange !== null) {
+        setCustomRange(nextRange);
+      }
+    }
+
+    setDrilldownSelection(null);
+  }
+
+  return {
+    viewMode,
+    setViewMode,
+    customRange,
+    setCustomRange,
+    drilldownSelection,
+    setDrilldownSelection,
+  };
+};
+
+export const PrepPage = () => {
+  const {
+    viewMode,
+    setViewMode,
+    customRange,
+    setCustomRange,
+    drilldownSelection,
+    setDrilldownSelection,
+  } = usePrepUrlState();
+
+  const [showNoDemand, setShowNoDemand] = useState(false);
 
   const handleChangeViewMode = (nextView: PrepViewMode) => {
     setViewMode(nextView);

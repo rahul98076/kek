@@ -10,7 +10,7 @@ import timeGridPlugin from "@fullcalendar/timegrid";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon, PrinterIcon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 import { z } from "zod";
 
@@ -31,6 +31,7 @@ import {
 } from "../../../shared/order-logic";
 import { CALENDAR_STATUS_CLASS, orderToCalendarEvent } from "./calendar-events";
 import type { CalendarEventMeta } from "./calendar-events";
+import { MobileCalendarView } from "./mobile-calendar-view";
 
 type CalendarViewType =
   | "dayGridMonth"
@@ -46,9 +47,27 @@ const CALENDAR_VIEWS: readonly { type: CalendarViewType; label: string }[] = [
 ];
 
 const CALENDAR_PLUGINS = [dayGridPlugin, timeGridPlugin, listPlugin];
+const DESKTOP_CALENDAR_QUERY = "(min-width: 768px)";
 
-const getInitialView = (): CalendarViewType =>
-  window.matchMedia("(max-width: 639px)").matches ? "listWeek" : "dayGridMonth";
+const subscribeDesktopCalendar = (onStoreChange: () => void): (() => void) => {
+  const mediaQuery = window.matchMedia(DESKTOP_CALENDAR_QUERY);
+
+  mediaQuery.addEventListener("change", onStoreChange);
+
+  return () => {
+    mediaQuery.removeEventListener("change", onStoreChange);
+  };
+};
+
+const getDesktopCalendarSnapshot = (): boolean =>
+  window.matchMedia(DESKTOP_CALENDAR_QUERY).matches;
+
+const useIsDesktopCalendar = (): boolean =>
+  useSyncExternalStore(
+    subscribeDesktopCalendar,
+    getDesktopCalendarSnapshot,
+    () => true
+  );
 
 interface DateRange {
   from: string;
@@ -132,14 +151,22 @@ const renderCalendarEventContent = (info: EventContentArg) => (
   <CalendarEventCard info={info} />
 );
 
-export const CalendarPage = () => {
+interface DesktopCalendarViewProps {
+  showCancelled: boolean;
+  onChangeShowCancelled: (checked: boolean) => void;
+}
+
+const DesktopCalendarView = ({
+  showCancelled,
+  onChangeShowCancelled,
+}: DesktopCalendarViewProps) => {
   const navigate = useNavigate();
   const calendarRef = useRef<FullCalendar>(null);
 
-  const initialView = useMemo(() => getInitialView(), []);
-  const [activeView, setActiveView] = useState<CalendarViewType>(initialView);
+  const [activeView, setActiveView] =
+    useState<CalendarViewType>("dayGridMonth");
+
   const [title, setTitle] = useState("");
-  const [showCancelled, setShowCancelled] = useState(false);
   const [printDayOpen, setPrintDayOpen] = useState(false);
 
   const [visibleRange, setVisibleRange] =
@@ -245,7 +272,7 @@ export const CalendarPage = () => {
               id="calendar-show-cancelled"
               checked={showCancelled}
               onCheckedChange={(checked) => {
-                setShowCancelled(checked === true);
+                onChangeShowCancelled(checked === true);
               }}
             />
             <span>Show cancelled</span>
@@ -368,7 +395,7 @@ export const CalendarPage = () => {
         <FullCalendar
           ref={calendarRef}
           plugins={CALENDAR_PLUGINS}
-          initialView={initialView}
+          initialView="dayGridMonth"
           initialDate={todayInKolkata()}
           now={() => nowInKolkataLocalDateTime()}
           headerToolbar={false}
@@ -387,5 +414,26 @@ export const CalendarPage = () => {
 
       <PrintDaySlipsDialog open={printDayOpen} onOpenChange={setPrintDayOpen} />
     </div>
+  );
+};
+
+export const CalendarPage = () => {
+  const isDesktop = useIsDesktopCalendar();
+  const [showCancelled, setShowCancelled] = useState(false);
+
+  if (!isDesktop) {
+    return (
+      <MobileCalendarView
+        showCancelled={showCancelled}
+        onChangeShowCancelled={setShowCancelled}
+      />
+    );
+  }
+
+  return (
+    <DesktopCalendarView
+      showCancelled={showCancelled}
+      onChangeShowCancelled={setShowCancelled}
+    />
   );
 };
