@@ -29,24 +29,64 @@ import { ErrorBanner } from "@/routes/menu/form-controls";
 import { STOCK_GROUPS } from "../../../shared/domain";
 import type { StockGroup } from "../../../shared/domain";
 import { addDaysIso, todayInKolkata } from "../../../shared/order-logic";
+import {
+  collectContributorsUpToDate,
+  collectDayOverviewOrders,
+  computePrepRunningTotals,
+} from "../../../shared/prep";
+import { PrepByDayView } from "./prep-by-day-view";
+import type { PrepByDayCellSelection } from "./prep-by-day-view";
 import { PrepDrilldownDialog } from "./prep-drilldown-dialog";
 import type { PrepDrilldownTarget } from "./prep-drilldown-dialog";
 import { PrepPrintSheets } from "./prep-print-sheets";
+
+type PrepViewMode = "by-item" | "by-day";
+
+const PREP_VIEW_STORAGE_KEY = "kek-prep-view";
+
+const readStoredPrepView = (): PrepViewMode => {
+  try {
+    const stored = window.localStorage.getItem(PREP_VIEW_STORAGE_KEY);
+
+    return stored === "by-day" ? "by-day" : "by-item";
+  } catch {
+    return "by-item";
+  }
+};
+
+const writeStoredPrepView = (view: PrepViewMode): void => {
+  try {
+    window.localStorage.setItem(PREP_VIEW_STORAGE_KEY, view);
+  } catch {
+    // Ignore storage write errors in restricted browsing contexts.
+  }
+};
 
 interface CustomRange {
   from: string;
   to: string;
 }
 
-type DrilldownScope =
+type ItemDrilldownScope =
   | { kind: "overdue" }
   | { kind: "needed" }
-  | { kind: "date"; date: string };
+  | { kind: "date"; date: string }
+  | { kind: "upToDate"; date: string };
 
-interface PrepDrilldownSelection {
+interface PrepItemDrilldownSelection {
+  kind: "item";
   stockItemId: number;
-  scope: DrilldownScope;
+  scope: ItemDrilldownScope;
 }
+
+interface PrepDayDrilldownSelection {
+  kind: "day";
+  scope: { kind: "overdue" } | { kind: "date"; date: string };
+}
+
+type PrepDrilldownSelection =
+  | PrepItemDrilldownSelection
+  | PrepDayDrilldownSelection;
 
 interface GroupedRows {
   group: StockGroup;
@@ -78,6 +118,23 @@ const resolveDrilldownTarget = (
     return null;
   }
 
+  if (selection.kind === "day") {
+    const orders = collectDayOverviewOrders(data.rows, selection.scope);
+
+    if (orders.length === 0) {
+      return null;
+    }
+
+    return {
+      kind: "day",
+      title:
+        selection.scope.kind === "overdue"
+          ? "Overdue orders"
+          : `Orders due ${formatCompactDate(selection.scope.date)}`,
+      orders,
+    };
+  }
+
   const row = data.rows.find(
     (item) => item.stockItemId === selection.stockItemId
   );
@@ -92,6 +149,7 @@ const resolveDrilldownTarget = (
     }
 
     return {
+      kind: "item",
       row,
       title: "Overdue",
       total: row.overdue,
@@ -105,10 +163,29 @@ const resolveDrilldownTarget = (
     }
 
     return {
+      kind: "item",
       row,
       title: "Total needed",
       total: row.needed,
       contributors: collectAllContributors(row, data.dates),
+    };
+  }
+
+  if (selection.scope.kind === "upToDate") {
+    const { date } = selection.scope;
+    const running = computePrepRunningTotals(row, data.dates);
+    const amount = running.byDate[date] ?? 0;
+
+    if (amount <= 0) {
+      return null;
+    }
+
+    return {
+      kind: "item",
+      row,
+      title: `Needed by ${formatCompactDate(date)}`,
+      total: amount,
+      contributors: collectContributorsUpToDate(row, data.dates, date),
     };
   }
 
@@ -120,6 +197,7 @@ const resolveDrilldownTarget = (
   }
 
   return {
+    kind: "item",
     row,
     title: formatCompactDate(date),
     total: amount,
@@ -250,6 +328,7 @@ const DesktopPrepTable = ({
                             className="cursor-pointer rounded px-1.5 py-0.5 font-semibold text-amber-900 underline decoration-amber-400 underline-offset-2 hover:bg-amber-100 dark:text-amber-200 dark:decoration-amber-500/70 dark:hover:bg-amber-900/40 print:p-0 print:text-black print:no-underline"
                             onClick={() => {
                               onOpenDrilldown({
+                                kind: "item",
                                 stockItemId: row.stockItemId,
                                 scope: { kind: "overdue" },
                               });
@@ -279,6 +358,7 @@ const DesktopPrepTable = ({
                               className="hover:bg-muted cursor-pointer rounded px-1.5 py-0.5 font-medium underline decoration-dotted underline-offset-2 print:p-0 print:text-black print:no-underline"
                               onClick={() => {
                                 onOpenDrilldown({
+                                  kind: "item",
                                   stockItemId: row.stockItemId,
                                   scope: { kind: "date", date },
                                 });
@@ -302,6 +382,7 @@ const DesktopPrepTable = ({
                           className="hover:bg-muted cursor-pointer rounded px-1.5 py-0.5 font-semibold underline decoration-dotted underline-offset-2 print:p-0 print:text-black print:no-underline"
                           onClick={() => {
                             onOpenDrilldown({
+                              kind: "item",
                               stockItemId: row.stockItemId,
                               scope: { kind: "needed" },
                             });
@@ -402,6 +483,7 @@ const MobilePrepCard = ({
                 className="mt-0.5 cursor-pointer font-mono text-sm font-semibold underline decoration-dotted underline-offset-2"
                 onClick={() => {
                   onOpenDrilldown({
+                    kind: "item",
                     stockItemId: row.stockItemId,
                     scope: { kind: "needed" },
                   });
@@ -479,6 +561,7 @@ const MobilePrepCard = ({
                     className="flex w-full cursor-pointer items-center justify-between rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-950/60"
                     onClick={() => {
                       onOpenDrilldown({
+                        kind: "item",
                         stockItemId: row.stockItemId,
                         scope: { kind: "overdue" },
                       });
@@ -498,6 +581,7 @@ const MobilePrepCard = ({
                     className="bg-muted/40 hover:bg-muted flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-xs"
                     onClick={() => {
                       onOpenDrilldown({
+                        kind: "item",
                         stockItemId: row.stockItemId,
                         scope: { kind: "date", date: entry.date },
                       });
@@ -552,29 +636,74 @@ const MobilePrepList = ({
 
 interface PrepControlsCardProps {
   data: PrepSummaryResponse | undefined;
+  viewMode: PrepViewMode;
   effectiveFrom: string;
   effectiveTo: string;
   hasCustomRange: boolean;
   isDefaultRange: boolean;
   showNoDemand: boolean;
   wholeSeasonRange: CustomRange | null;
+  onChangeViewMode: (view: PrepViewMode) => void;
   onChangeRange: (range: CustomRange | null) => void;
   onChangeShowNoDemand: (checked: boolean) => void;
 }
 
 const PrepControlsCard = ({
   data,
+  viewMode,
   effectiveFrom,
   effectiveTo,
   hasCustomRange,
   isDefaultRange,
   showNoDemand,
   wholeSeasonRange,
+  onChangeViewMode,
   onChangeRange,
   onChangeShowNoDemand,
 }: PrepControlsCardProps) => (
   <Card className="print:hidden">
     <CardContent className="space-y-3 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <fieldset className="bg-muted inline-flex rounded-lg border-0 p-0.5">
+          <legend className="sr-only">Prep view</legend>
+          <button
+            type="button"
+            aria-pressed={viewMode === "by-item"}
+            className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              viewMode === "by-item"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            onClick={() => {
+              onChangeViewMode("by-item");
+            }}
+          >
+            By item
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "by-day"}
+            className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              viewMode === "by-day"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            onClick={() => {
+              onChangeViewMode("by-day");
+            }}
+          >
+            By day
+          </button>
+        </fieldset>
+
+        {data === undefined ? null : (
+          <span className="text-muted-foreground text-xs">
+            Showing {formatCompactDate(data.range.from)} –{" "}
+            {formatCompactDate(data.range.to)}
+          </span>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1">
           <Label htmlFor="prep-from-date" className="text-xs">
@@ -683,28 +812,23 @@ const PrepControlsCard = ({
         </div>
       </div>
 
-      <div className="border-border flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-        <label
-          htmlFor="prep-show-no-demand"
-          className="flex cursor-pointer items-center gap-2 text-sm"
-        >
-          <Checkbox
-            id="prep-show-no-demand"
-            checked={showNoDemand}
-            onCheckedChange={(checked) => {
-              onChangeShowNoDemand(checked === true);
-            }}
-          />
-          <span>Show items with no demand</span>
-        </label>
-
-        {data === undefined ? null : (
-          <span className="text-muted-foreground text-xs">
-            Showing {formatCompactDate(data.range.from)} –{" "}
-            {formatCompactDate(data.range.to)}
-          </span>
-        )}
-      </div>
+      {viewMode === "by-item" ? (
+        <div className="border-border flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <label
+            htmlFor="prep-show-no-demand"
+            className="flex cursor-pointer items-center gap-2 text-sm"
+          >
+            <Checkbox
+              id="prep-show-no-demand"
+              checked={showNoDemand}
+              onCheckedChange={(checked) => {
+                onChangeShowNoDemand(checked === true);
+              }}
+            />
+            <span>Show items with no demand</span>
+          </label>
+        </div>
+      ) : null}
     </CardContent>
   </Card>
 );
@@ -799,6 +923,7 @@ const PrepHeader = ({
 );
 
 interface PrepBodyProps {
+  viewMode: PrepViewMode;
   isLoading: boolean;
   errorMessage: string | null;
   data: PrepSummaryResponse | undefined;
@@ -809,6 +934,7 @@ interface PrepBodyProps {
 }
 
 const PrepBody = ({
+  viewMode,
   isLoading,
   errorMessage,
   data,
@@ -829,6 +955,17 @@ const PrepBody = ({
 
   if (data === undefined) {
     return null;
+  }
+
+  if (viewMode === "by-day") {
+    return (
+      <PrepByDayView
+        data={data}
+        onSelect={(selection: PrepByDayCellSelection) => {
+          onOpenDrilldown(selection);
+        }}
+      />
+    );
   }
 
   if (groupedRows.length === 0) {
@@ -889,11 +1026,18 @@ const isPrepPrintReady = (
 ): boolean => prepSuccess && prepFetchStatus === "idle" && settingsReady;
 
 export const PrepPage = () => {
+  const [viewMode, setViewMode] = useState<PrepViewMode>(readStoredPrepView);
   const [customRange, setCustomRange] = useState<CustomRange | null>(null);
   const [showNoDemand, setShowNoDemand] = useState(false);
 
   const [drilldownSelection, setDrilldownSelection] =
     useState<PrepDrilldownSelection | null>(null);
+
+  const handleChangeViewMode = (nextView: PrepViewMode) => {
+    setViewMode(nextView);
+    writeStoredPrepView(nextView);
+    setDrilldownSelection(null);
+  };
 
   const settingsQuery = useBusinessSettings();
 
@@ -1005,12 +1149,14 @@ export const PrepPage = () => {
 
       <PrepControlsCard
         data={data}
+        viewMode={viewMode}
         effectiveFrom={effectiveFrom}
         effectiveTo={effectiveTo}
         hasCustomRange={customRange !== null}
         isDefaultRange={isDefaultRange}
         showNoDemand={showNoDemand}
         wholeSeasonRange={wholeSeasonRange}
+        onChangeViewMode={handleChangeViewMode}
         onChangeRange={handleChangeRange}
         onChangeShowNoDemand={setShowNoDemand}
       />
@@ -1018,6 +1164,7 @@ export const PrepPage = () => {
       <PrepStatusBanners data={data} negativeStockCount={negativeStockCount} />
 
       <PrepBody
+        viewMode={viewMode}
         isLoading={prepQuery.isLoading}
         errorMessage={errorMessage}
         data={data}

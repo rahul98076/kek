@@ -12,12 +12,26 @@ import {
 import type { PrepContributorData, PrepRowData } from "@/lib/api";
 import { formatCompactDate, formatQuantity } from "@/lib/format";
 
-export interface PrepDrilldownTarget {
+import { summarizeContributorSources } from "../../../shared/prep";
+import type { PrepDayOverviewOrder } from "../../../shared/prep";
+
+export interface PrepItemDrilldownTarget {
+  kind: "item";
   row: PrepRowData;
   title: string;
   total: number;
   contributors: readonly PrepContributorData[];
 }
+
+export interface PrepDayDrilldownTarget {
+  kind: "day";
+  title: string;
+  orders: readonly PrepDayOverviewOrder[];
+}
+
+export type PrepDrilldownTarget =
+  | PrepItemDrilldownTarget
+  | PrepDayDrilldownTarget;
 
 interface PrepDrilldownDialogProps {
   target: PrepDrilldownTarget | null;
@@ -25,85 +39,252 @@ interface PrepDrilldownDialogProps {
   onClose: () => void;
 }
 
+const ItemDrilldownContent = ({
+  target,
+  rangeFrom,
+  onClose,
+}: {
+  target: PrepItemDrilldownTarget;
+  rangeFrom: string;
+  onClose: () => void;
+}) => {
+  const { directQuantity, boxQuantity } = summarizeContributorSources(
+    target.contributors
+  );
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex flex-wrap items-center gap-2">
+          <span>{target.row.name}</span>
+          {target.row.isEggless ? <EgglessBadge /> : null}
+        </DialogTitle>
+        <DialogDescription>
+          {target.title} · {formatQuantity(target.total, target.row.unit)}{" "}
+          across {target.contributors.length}{" "}
+          {target.contributors.length === 1 ? "order" : "orders"}
+        </DialogDescription>
+      </DialogHeader>
+
+      {boxQuantity > 0 ? (
+        <div className="bg-muted/50 border-border flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-xs">
+          <span>
+            <span className="text-muted-foreground">Direct: </span>
+            <span className="font-mono font-semibold">
+              {formatQuantity(directQuantity, target.row.unit)}
+            </span>
+          </span>
+          <span className="text-muted-foreground" aria-hidden="true">
+            ·
+          </span>
+          <span>
+            <span className="text-muted-foreground">From boxes: </span>
+            <span className="font-mono font-semibold">
+              {formatQuantity(boxQuantity, target.row.unit)}
+            </span>
+          </span>
+        </div>
+      ) : null}
+
+      <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+        {target.contributors.map((contributor) => {
+          const isOverdue = contributor.dueOn < rangeFrom;
+
+          return (
+            <div
+              key={`${contributor.orderId}-${contributor.dueOn}`}
+              className="border-border space-y-2 rounded-md border px-3 py-2 text-sm"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      to={`/orders/${contributor.orderId}`}
+                      onClick={onClose}
+                      className="text-primary font-mono text-xs font-semibold hover:underline"
+                    >
+                      {contributor.orderNo}
+                    </Link>
+                    <span className="truncate font-medium">
+                      {contributor.customerName}
+                    </span>
+                  </div>
+                  <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                    <span>Due {formatCompactDate(contributor.dueOn)}</span>
+                    {isOverdue ? (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+                      >
+                        Overdue
+                      </Badge>
+                    ) : null}
+                  </div>
+                </div>
+
+                <span className="shrink-0 font-mono text-sm font-semibold">
+                  {formatQuantity(contributor.quantity, target.row.unit)}
+                </span>
+              </div>
+
+              {contributor.lines.length > 0 ? (
+                <ul className="border-border/60 space-y-1 border-t pt-1.5 text-xs">
+                  {contributor.lines.map((line) => (
+                    <li
+                      key={line.lineId}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="text-muted-foreground truncate">
+                          {line.lineName} × {line.lineQuantity}
+                        </span>
+                        {line.isBox ? (
+                          <Badge
+                            variant="secondary"
+                            className="h-4 px-1.5 text-[10px] font-medium"
+                          >
+                            Box
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <span className="text-muted-foreground shrink-0 font-mono">
+                        → {formatQuantity(line.quantity, target.row.unit)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="border-border flex items-center justify-between border-t pt-3 text-sm font-semibold">
+        <span>Total</span>
+        <span className="font-mono">
+          {formatQuantity(target.total, target.row.unit)}
+        </span>
+      </div>
+    </>
+  );
+};
+
+const DayDrilldownContent = ({
+  target,
+  rangeFrom,
+  onClose,
+}: {
+  target: PrepDayDrilldownTarget;
+  rangeFrom: string;
+  onClose: () => void;
+}) => (
+  <>
+    <DialogHeader>
+      <DialogTitle>{target.title}</DialogTitle>
+      <DialogDescription>
+        {target.orders.length} open unpacked{" "}
+        {target.orders.length === 1 ? "order" : "orders"}
+      </DialogDescription>
+    </DialogHeader>
+
+    <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+      {target.orders.map((order) => {
+        const isOverdue = order.dueOn < rangeFrom;
+
+        return (
+          <div
+            key={order.orderId}
+            className="border-border space-y-2 rounded-md border px-3 py-2.5 text-sm"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <Link
+                  to={`/orders/${order.orderId}`}
+                  onClick={onClose}
+                  className="text-primary font-mono text-xs font-semibold hover:underline"
+                >
+                  {order.orderNo}
+                </Link>
+                <span className="truncate font-medium">
+                  {order.customerName}
+                </span>
+              </div>
+
+              <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                <span>Due {formatCompactDate(order.dueOn)}</span>
+                {isOverdue ? (
+                  <Badge
+                    variant="outline"
+                    className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+                  >
+                    Overdue
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+
+            <ul className="border-border/60 space-y-1 border-t pt-1.5 text-xs">
+              {order.items.map((item) => (
+                <li
+                  key={item.stockItemId}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="truncate">{item.name}</span>
+                    {item.isEggless ? <EgglessBadge /> : null}
+                  </div>
+                  <span className="shrink-0 font-mono font-semibold">
+                    {formatQuantity(item.quantity, item.unit)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  </>
+);
+
 export const PrepDrilldownDialog = ({
   target,
   rangeFrom,
   onClose,
-}: PrepDrilldownDialogProps) => (
-  <Dialog
-    open={target !== null}
-    onOpenChange={(open) => {
-      if (!open) {
-        onClose();
-      }
-    }}
-  >
-    <DialogContent className="max-w-lg">
-      {target === null ? null : (
-        <>
-          <DialogHeader>
-            <DialogTitle className="flex flex-wrap items-center gap-2">
-              <span>{target.row.name}</span>
-              {target.row.isEggless ? <EgglessBadge /> : null}
-            </DialogTitle>
-            <DialogDescription>
-              {target.title} · {formatQuantity(target.total, target.row.unit)}{" "}
-              across {target.contributors.length}{" "}
-              {target.contributors.length === 1 ? "order" : "orders"}
-            </DialogDescription>
-          </DialogHeader>
+}: PrepDrilldownDialogProps) => {
+  const renderContent = () => {
+    if (target === null) {
+      return null;
+    }
 
-          <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-            {target.contributors.map((contributor) => {
-              const isOverdue = contributor.dueOn < rangeFrom;
+    if (target.kind === "item") {
+      return (
+        <ItemDrilldownContent
+          target={target}
+          rangeFrom={rangeFrom}
+          onClose={onClose}
+        />
+      );
+    }
 
-              return (
-                <div
-                  key={`${contributor.orderId}-${contributor.dueOn}`}
-                  className="border-border flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        to={`/orders/${contributor.orderId}`}
-                        onClick={onClose}
-                        className="text-primary font-mono text-xs font-semibold hover:underline"
-                      >
-                        {contributor.orderNo}
-                      </Link>
-                      <span className="truncate font-medium">
-                        {contributor.customerName}
-                      </span>
-                    </div>
-                    <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
-                      <span>Due {formatCompactDate(contributor.dueOn)}</span>
-                      {isOverdue ? (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
-                        >
-                          Overdue
-                        </Badge>
-                      ) : null}
-                    </div>
-                  </div>
+    return (
+      <DayDrilldownContent
+        target={target}
+        rangeFrom={rangeFrom}
+        onClose={onClose}
+      />
+    );
+  };
 
-                  <span className="shrink-0 font-mono text-sm font-semibold">
-                    {formatQuantity(contributor.quantity, target.row.unit)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="border-border flex items-center justify-between border-t pt-3 text-sm font-semibold">
-            <span>Total</span>
-            <span className="font-mono">
-              {formatQuantity(target.total, target.row.unit)}
-            </span>
-          </div>
-        </>
-      )}
-    </DialogContent>
-  </Dialog>
-);
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent className="max-w-lg">{renderContent()}</DialogContent>
+    </Dialog>
+  );
+};

@@ -9,8 +9,10 @@ import {
   orderLineComponents,
   orderLines,
   orders,
+  products,
   seasons,
   stockItems,
+  variants,
 } from "../db/schema";
 import { getStockOnHandMap } from "./stock";
 
@@ -115,6 +117,9 @@ export const getPrepSummary = (
       const componentRows = tx
         .select({
           lineId: orderLines.id,
+          lineName: orderLines.nameSnapshot,
+          isCustomBox: orderLines.isCustomBox,
+          productCategory: products.category,
           orderId: orders.id,
           orderNo: orders.orderNo,
           customerName: customers.name,
@@ -131,6 +136,8 @@ export const getPrepSummary = (
           orderLineComponents,
           eq(orderLineComponents.orderLineId, orderLines.id)
         )
+        .leftJoin(variants, eq(orderLines.variantId, variants.id))
+        .leftJoin(products, eq(variants.productId, products.id))
         .where(
           and(
             eq(orders.status, "open"),
@@ -138,11 +145,16 @@ export const getPrepSummary = (
             isNull(orderLines.packedAt)
           )
         )
+        .orderBy(asc(orderLines.sortOrder), asc(orderLines.id))
         .all();
 
       const linesById = new Map<
         number,
         {
+          lineId: number;
+          lineName: string;
+          isCustomBox: boolean;
+          productCategory: (typeof componentRows)[number]["productCategory"];
           orderId: number;
           orderNo: string;
           customerName: string;
@@ -159,6 +171,10 @@ export const getPrepSummary = (
 
         if (entry === undefined) {
           entry = {
+            lineId: row.lineId,
+            lineName: row.lineName,
+            isCustomBox: row.isCustomBox,
+            productCategory: row.productCategory,
             orderId: row.orderId,
             orderNo: row.orderNo,
             customerName: row.customerName,
@@ -177,7 +193,24 @@ export const getPrepSummary = (
         });
       }
 
-      const lines: PrepOrderLineInput[] = [...linesById.values()];
+      const lines: PrepOrderLineInput[] = [...linesById.values()].map(
+        (entry) => ({
+          lineId: entry.lineId,
+          lineName: entry.lineName,
+          orderId: entry.orderId,
+          orderNo: entry.orderNo,
+          customerName: entry.customerName,
+          orderStatus: entry.orderStatus,
+          dueOn: entry.dueOn,
+          isPacked: entry.isPacked,
+          isBox:
+            entry.isCustomBox ||
+            entry.productCategory === "box" ||
+            entry.components.length > 1,
+          quantity: entry.quantity,
+          components: entry.components,
+        })
+      );
 
       const table = computePrepTable({
         stockItems: itemRows,

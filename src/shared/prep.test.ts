@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { computeDefaultPrepRange, computePrepTable } from "./prep";
+import {
+  collectContributorsUpToDate,
+  collectDayOverviewOrders,
+  computeDefaultPrepRange,
+  computePrepRunningTotals,
+  computePrepTable,
+  summarizeContributorSources,
+} from "./prep";
 import type { PrepOrderLineInput, PrepStockItemInput } from "./prep";
 
 const STOCK_ITEMS: PrepStockItemInput[] = [
@@ -141,12 +148,15 @@ describe("computePrepTable", () => {
     const lines: PrepOrderLineInput[] = [
       // 2 × Small Assorted Box
       {
+        lineId: 1001,
+        lineName: "Assorted Sweets Box Small",
         orderId: 101,
         orderNo: "XMAS26-001",
         customerName: "Asha",
         orderStatus: "open",
         dueOn: "2026-12-20",
         isPacked: false,
+        isBox: true,
         quantity: 2,
         components: [
           { stockItemId: 3, quantityPerUnit: 150 },
@@ -158,12 +168,15 @@ describe("computePrepTable", () => {
       },
       // 1 × Small Assorted Box (Eggless swap: Box Dark Fruit Cake + Marzipan swapped)
       {
+        lineId: 1002,
+        lineName: "Assorted Sweets Box Small (Eggless)",
         orderId: 102,
         orderNo: "XMAS26-002",
         customerName: "Bina",
         orderStatus: "open",
         dueOn: "2026-12-20",
         isPacked: false,
+        isBox: true,
         quantity: 1,
         components: [
           { stockItemId: 4, quantityPerUnit: 150 },
@@ -175,12 +188,15 @@ describe("computePrepTable", () => {
       },
       // Additional Marzipan line on order 101 to verify per-order aggregation
       {
+        lineId: 1003,
+        lineName: "Marzipan 250g",
         orderId: 101,
         orderNo: "XMAS26-001",
         customerName: "Asha",
         orderStatus: "open",
         dueOn: "2026-12-20",
         isPacked: false,
+        isBox: false,
         quantity: 1,
         components: [{ stockItemId: 5, quantityPerUnit: 250 }],
       },
@@ -219,6 +235,24 @@ describe("computePrepTable", () => {
         customerName: "Asha",
         dueOn: "2026-12-20",
         quantity: 350,
+        directQuantity: 250,
+        boxQuantity: 100,
+        lines: [
+          {
+            lineId: 1001,
+            lineName: "Assorted Sweets Box Small",
+            lineQuantity: 2,
+            quantity: 100,
+            isBox: true,
+          },
+          {
+            lineId: 1003,
+            lineName: "Marzipan 250g",
+            lineQuantity: 1,
+            quantity: 250,
+            isBox: false,
+          },
+        ],
       },
     ]);
 
@@ -237,52 +271,67 @@ describe("computePrepTable", () => {
   it("excludes packed lines, completed orders, cancelled orders, and orders after range end", () => {
     const lines: PrepOrderLineInput[] = [
       {
+        lineId: 1,
+        lineName: "Dark Fruit Rum Cake 1/2 kg",
         orderId: 1,
         orderNo: "XMAS26-001",
         customerName: "Packed Line",
         orderStatus: "open",
         dueOn: "2026-12-20",
         isPacked: true,
+        isBox: false,
         quantity: 2,
         components: [{ stockItemId: 1, quantityPerUnit: 1 }],
       },
       {
+        lineId: 2,
+        lineName: "Dark Fruit Rum Cake 1/2 kg",
         orderId: 2,
         orderNo: "XMAS26-002",
         customerName: "Completed Order",
         orderStatus: "completed",
         dueOn: "2026-12-20",
         isPacked: false,
+        isBox: false,
         quantity: 3,
         components: [{ stockItemId: 1, quantityPerUnit: 1 }],
       },
       {
+        lineId: 3,
+        lineName: "Dark Fruit Rum Cake 1/2 kg",
         orderId: 3,
         orderNo: "XMAS26-003",
         customerName: "Cancelled Order",
         orderStatus: "cancelled",
         dueOn: "2026-12-20",
         isPacked: false,
+        isBox: false,
         quantity: 4,
         components: [{ stockItemId: 1, quantityPerUnit: 1 }],
       },
       {
+        lineId: 4,
+        lineName: "Dark Fruit Rum Cake 1/2 kg",
         orderId: 4,
         orderNo: "XMAS26-004",
         customerName: "Future Order",
         orderStatus: "open",
         dueOn: "2026-12-26",
         isPacked: false,
+        isBox: false,
         quantity: 5,
         components: [{ stockItemId: 1, quantityPerUnit: 1 }],
       },
       {
+        lineId: 5,
+        lineName: "Dark Fruit Rum Cake 1/2 kg",
         orderId: 5,
         orderNo: "XMAS26-005",
         customerName: "Counted Order",
         orderStatus: "open",
         dueOn: "2026-12-20",
         isPacked: false,
+        isBox: false,
         quantity: 1,
         components: [{ stockItemId: 1, quantityPerUnit: 1 }],
       },
@@ -303,32 +352,41 @@ describe("computePrepTable", () => {
   it("places open unpacked lines due before range start into Overdue and includes them in Needed", () => {
     const lines: PrepOrderLineInput[] = [
       {
+        lineId: 10,
+        lineName: "Dark Fruit Rum Cake 1 kg",
         orderId: 10,
         orderNo: "XMAS26-010",
         customerName: "Late Order",
         orderStatus: "open",
         dueOn: "2026-12-15",
         isPacked: false,
+        isBox: false,
         quantity: 2,
         components: [{ stockItemId: 2, quantityPerUnit: 1 }],
       },
       {
+        lineId: 11,
+        lineName: "Dark Fruit Rum Cake 1 kg",
         orderId: 11,
         orderNo: "XMAS26-011",
         customerName: "On Time Order",
         orderStatus: "open",
         dueOn: "2026-12-20",
         isPacked: false,
+        isBox: false,
         quantity: 3,
         components: [{ stockItemId: 2, quantityPerUnit: 1 }],
       },
       {
+        lineId: 12,
+        lineName: "Dark Fruit Rum Cake 1 kg",
         orderId: 12,
         orderNo: "XMAS26-012",
         customerName: "Late Packed",
         orderStatus: "open",
         dueOn: "2026-12-14",
         isPacked: true,
+        isBox: false,
         quantity: 5,
         components: [{ stockItemId: 2, quantityPerUnit: 1 }],
       },
@@ -357,6 +415,17 @@ describe("computePrepTable", () => {
         customerName: "Late Order",
         dueOn: "2026-12-15",
         quantity: 2,
+        directQuantity: 2,
+        boxQuantity: 0,
+        lines: [
+          {
+            lineId: 10,
+            lineName: "Dark Fruit Rum Cake 1 kg",
+            lineQuantity: 2,
+            quantity: 2,
+            isBox: false,
+          },
+        ],
       },
     ]);
   });
@@ -364,12 +433,15 @@ describe("computePrepTable", () => {
   it("treats negative on-hand as 0 for toMake while preserving negative inStock", () => {
     const lines: PrepOrderLineInput[] = [
       {
+        lineId: 20,
+        lineName: "Marzipan 500g",
         orderId: 20,
         orderNo: "XMAS26-020",
         customerName: "Customer A",
         orderStatus: "open",
         dueOn: "2026-12-20",
         isPacked: false,
+        isBox: false,
         quantity: 1,
         components: [{ stockItemId: 5, quantityPerUnit: 500 }],
       },
@@ -400,22 +472,28 @@ describe("computePrepTable", () => {
   it("builds sorted multi-day columns only for dates with demand and handles empty range", () => {
     const lines: PrepOrderLineInput[] = [
       {
+        lineId: 30,
+        lineName: "Nevries 1 dozen",
         orderId: 30,
         orderNo: "XMAS26-030",
         customerName: "Day 3",
         orderStatus: "open",
         dueOn: "2026-12-23",
         isPacked: false,
+        isBox: false,
         quantity: 1,
         components: [{ stockItemId: 9, quantityPerUnit: 12 }],
       },
       {
+        lineId: 31,
+        lineName: "Nevries 1 dozen",
         orderId: 31,
         orderNo: "XMAS26-031",
         customerName: "Day 1",
         orderStatus: "open",
         dueOn: "2026-12-19",
         isPacked: false,
+        isBox: false,
         quantity: 2,
         components: [{ stockItemId: 9, quantityPerUnit: 12 }],
       },
@@ -456,5 +534,295 @@ describe("computePrepTable", () => {
         range: { from: "2026-12-25", to: "2026-12-18" },
       })
     ).toThrow(RangeError);
+  });
+
+  it("tracks line-level contributors and direct vs box subtotals including repeated identical lines", () => {
+    const lines: PrepOrderLineInput[] = [
+      // Order 40: direct Nevries + Assorted Box Large (both contribute to Nevries)
+      {
+        lineId: 401,
+        lineName: "Nevries 1 dozen",
+        orderId: 40,
+        orderNo: "XMAS26-040",
+        customerName: "Cora",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        isBox: false,
+        quantity: 2,
+        components: [{ stockItemId: 9, quantityPerUnit: 12 }],
+      },
+      {
+        lineId: 402,
+        lineName: "Assorted Sweets Box Large",
+        orderId: 40,
+        orderNo: "XMAS26-040",
+        customerName: "Cora",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        isBox: true,
+        quantity: 3,
+        components: [
+          { stockItemId: 5, quantityPerUnit: 100 },
+          { stockItemId: 9, quantityPerUnit: 4 },
+        ],
+      },
+      // Order 41: two identical direct Nevries lines
+      {
+        lineId: 403,
+        lineName: "Nevries 1 dozen",
+        orderId: 41,
+        orderNo: "XMAS26-041",
+        customerName: "Dev",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        isBox: false,
+        quantity: 1,
+        components: [{ stockItemId: 9, quantityPerUnit: 12 }],
+      },
+      {
+        lineId: 404,
+        lineName: "Nevries 1 dozen",
+        orderId: 41,
+        orderNo: "XMAS26-041",
+        customerName: "Dev",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        isBox: false,
+        quantity: 1,
+        components: [{ stockItemId: 9, quantityPerUnit: 12 }],
+      },
+    ];
+
+    const table = computePrepTable({
+      stockItems: STOCK_ITEMS,
+      onHandByStockItemId: new Map(),
+      lines,
+      range: { from: "2026-12-18", to: "2026-12-25" },
+    });
+
+    const nevries = table.rows.find((row) => row.stockItemId === 9);
+    expect(nevries?.needed).toBe(60);
+
+    const contributors = nevries?.contributorsByDate["2026-12-20"] ?? [];
+    expect(contributors).toHaveLength(2);
+    expect(contributors[0]).toEqual({
+      orderId: 40,
+      orderNo: "XMAS26-040",
+      customerName: "Cora",
+      dueOn: "2026-12-20",
+      quantity: 36,
+      directQuantity: 24,
+      boxQuantity: 12,
+      lines: [
+        {
+          lineId: 401,
+          lineName: "Nevries 1 dozen",
+          lineQuantity: 2,
+          quantity: 24,
+          isBox: false,
+        },
+        {
+          lineId: 402,
+          lineName: "Assorted Sweets Box Large",
+          lineQuantity: 3,
+          quantity: 12,
+          isBox: true,
+        },
+      ],
+    });
+    expect(contributors[1]).toEqual({
+      orderId: 41,
+      orderNo: "XMAS26-041",
+      customerName: "Dev",
+      dueOn: "2026-12-20",
+      quantity: 24,
+      directQuantity: 24,
+      boxQuantity: 0,
+      lines: [
+        {
+          lineId: 403,
+          lineName: "Nevries 1 dozen",
+          lineQuantity: 1,
+          quantity: 12,
+          isBox: false,
+        },
+        {
+          lineId: 404,
+          lineName: "Nevries 1 dozen",
+          lineQuantity: 1,
+          quantity: 12,
+          isBox: false,
+        },
+      ],
+    });
+
+    expect(summarizeContributorSources(contributors)).toEqual({
+      directQuantity: 48,
+      boxQuantity: 12,
+    });
+  });
+
+  it("computes cumulative running totals and contributors up to a target date", () => {
+    const lines: PrepOrderLineInput[] = [
+      {
+        lineId: 501,
+        lineName: "Nevries 1 dozen",
+        orderId: 50,
+        orderNo: "XMAS26-050",
+        customerName: "Late",
+        orderStatus: "open",
+        dueOn: "2026-12-16",
+        isPacked: false,
+        isBox: false,
+        quantity: 1,
+        components: [{ stockItemId: 9, quantityPerUnit: 12 }],
+      },
+      {
+        lineId: 502,
+        lineName: "Nevries 1 dozen",
+        orderId: 51,
+        orderNo: "XMAS26-051",
+        customerName: "Day One",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        isBox: false,
+        quantity: 2,
+        components: [{ stockItemId: 9, quantityPerUnit: 12 }],
+      },
+      {
+        lineId: 503,
+        lineName: "Nevries 1 dozen",
+        orderId: 52,
+        orderNo: "XMAS26-052",
+        customerName: "Day Two",
+        orderStatus: "open",
+        dueOn: "2026-12-22",
+        isPacked: false,
+        isBox: false,
+        quantity: 1,
+        components: [{ stockItemId: 9, quantityPerUnit: 12 }],
+      },
+    ];
+
+    const table = computePrepTable({
+      stockItems: STOCK_ITEMS,
+      onHandByStockItemId: new Map(),
+      lines,
+      range: { from: "2026-12-18", to: "2026-12-25" },
+    });
+
+    const nevries = table.rows.find((row) => row.stockItemId === 9);
+    expect(nevries).toBeDefined();
+
+    if (nevries === undefined) {
+      return;
+    }
+
+    expect(computePrepRunningTotals(nevries, table.dates)).toEqual({
+      overdue: 12,
+      byDate: {
+        "2026-12-20": 36,
+        "2026-12-22": 48,
+      },
+    });
+
+    const upTo20 = collectContributorsUpToDate(
+      nevries,
+      table.dates,
+      "2026-12-20"
+    );
+
+    expect(upTo20.map((entry) => entry.orderNo)).toEqual([
+      "XMAS26-050",
+      "XMAS26-051",
+    ]);
+  });
+
+  it("collects day overview orders for overdue and specific dates", () => {
+    const lines: PrepOrderLineInput[] = [
+      {
+        lineId: 601,
+        lineName: "Dark Fruit Rum Cake 1/2 kg",
+        orderId: 60,
+        orderNo: "XMAS26-060",
+        customerName: "Late Order",
+        orderStatus: "open",
+        dueOn: "2026-12-15",
+        isPacked: false,
+        isBox: false,
+        quantity: 1,
+        components: [{ stockItemId: 1, quantityPerUnit: 1 }],
+      },
+      {
+        lineId: 602,
+        lineName: "Assorted Sweets Box Small",
+        orderId: 61,
+        orderNo: "XMAS26-061",
+        customerName: "Eve",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        isBox: true,
+        quantity: 2,
+        components: [
+          { stockItemId: 5, quantityPerUnit: 50 },
+          { stockItemId: 9, quantityPerUnit: 2 },
+        ],
+      },
+      {
+        lineId: 603,
+        lineName: "Nevries 1 dozen",
+        orderId: 62,
+        orderNo: "XMAS26-062",
+        customerName: "Fay",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        isBox: false,
+        quantity: 1,
+        components: [{ stockItemId: 9, quantityPerUnit: 12 }],
+      },
+    ];
+
+    const table = computePrepTable({
+      stockItems: STOCK_ITEMS,
+      onHandByStockItemId: new Map(),
+      lines,
+      range: { from: "2026-12-18", to: "2026-12-25" },
+    });
+
+    const overdueOrders = collectDayOverviewOrders(table.rows, {
+      kind: "overdue",
+    });
+
+    expect(overdueOrders).toHaveLength(1);
+    expect(overdueOrders[0]?.orderNo).toBe("XMAS26-060");
+    expect(overdueOrders[0]?.items.map((item) => item.name)).toEqual([
+      "Dark Fruit Rum Cake 1/2 kg",
+    ]);
+
+    const dec20Orders = collectDayOverviewOrders(table.rows, {
+      kind: "date",
+      date: "2026-12-20",
+    });
+
+    expect(dec20Orders.map((order) => order.orderNo)).toEqual([
+      "XMAS26-061",
+      "XMAS26-062",
+    ]);
+    expect(
+      dec20Orders[0]?.items.map((item) => ({
+        name: item.name,
+        quantity: item.quantity,
+      }))
+    ).toEqual([
+      { name: "Marzipan", quantity: 100 },
+      { name: "Nevries", quantity: 4 },
+    ]);
   });
 });

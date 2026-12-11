@@ -26,14 +26,25 @@ export interface PrepStockItemInput {
 }
 
 export interface PrepOrderLineInput {
+  lineId: number;
+  lineName: string;
   orderId: number;
   orderNo: string;
   customerName: string;
   orderStatus: OrderStatus;
   dueOn: string;
   isPacked: boolean;
+  isBox: boolean;
   quantity: number;
   components: readonly StockComponentQuantity[];
+}
+
+export interface PrepContributorLine {
+  lineId: number;
+  lineName: string;
+  lineQuantity: number;
+  quantity: number;
+  isBox: boolean;
 }
 
 export interface PrepContributor {
@@ -42,7 +53,43 @@ export interface PrepContributor {
   customerName: string;
   dueOn: string;
   quantity: number;
+  directQuantity: number;
+  boxQuantity: number;
+  lines: PrepContributorLine[];
 }
+
+export interface PrepSourceSummary {
+  directQuantity: number;
+  boxQuantity: number;
+}
+
+export interface PrepRunningTotals {
+  overdue: number;
+  byDate: Record<string, number>;
+}
+
+export interface PrepDayOverviewItem {
+  stockItemId: number;
+  name: string;
+  unit: StockUnit;
+  isEggless: boolean;
+  quantity: number;
+  directQuantity: number;
+  boxQuantity: number;
+  lines: PrepContributorLine[];
+}
+
+export interface PrepDayOverviewOrder {
+  orderId: number;
+  orderNo: string;
+  customerName: string;
+  dueOn: string;
+  items: PrepDayOverviewItem[];
+}
+
+export type PrepDayOverviewScope =
+  | { kind: "overdue" }
+  | { kind: "date"; date: string };
 
 export interface PrepRow {
   stockItemId: number;
@@ -140,6 +187,17 @@ const addToCell = (
 ): void => {
   cell.total = addSafeInteger(cell.total, quantity);
 
+  const lineEntry: PrepContributorLine = {
+    lineId: line.lineId,
+    lineName: line.lineName,
+    lineQuantity: line.quantity,
+    quantity,
+    isBox: line.isBox,
+  };
+
+  const directDelta = line.isBox ? 0 : quantity;
+  const boxDelta = line.isBox ? quantity : 0;
+
   const existing = cell.contributors.get(line.orderId);
 
   if (existing === undefined) {
@@ -149,9 +207,18 @@ const addToCell = (
       customerName: line.customerName,
       dueOn: line.dueOn,
       quantity,
+      directQuantity: directDelta,
+      boxQuantity: boxDelta,
+      lines: [lineEntry],
     });
   } else {
     existing.quantity = addSafeInteger(existing.quantity, quantity);
+    existing.directQuantity = addSafeInteger(
+      existing.directQuantity,
+      directDelta
+    );
+    existing.boxQuantity = addSafeInteger(existing.boxQuantity, boxDelta);
+    existing.lines.push(lineEntry);
   }
 };
 
@@ -365,4 +432,110 @@ export const computePrepTable = (input: ComputePrepTableInput): PrepTable => {
     hasOverdue,
     rows,
   };
+};
+
+export const summarizeContributorSources = (
+  contributors: readonly PrepContributor[]
+): PrepSourceSummary => {
+  let directQuantity = 0;
+  let boxQuantity = 0;
+
+  for (const contributor of contributors) {
+    directQuantity = addSafeInteger(directQuantity, contributor.directQuantity);
+    boxQuantity = addSafeInteger(boxQuantity, contributor.boxQuantity);
+  }
+
+  return { directQuantity, boxQuantity };
+};
+
+export const computePrepRunningTotals = (
+  row: Pick<PrepRow, "overdue" | "byDate">,
+  dates: readonly string[]
+): PrepRunningTotals => {
+  const byDate: Record<string, number> = {};
+  let running = row.overdue;
+
+  for (const date of dates) {
+    running = addSafeInteger(running, row.byDate[date] ?? 0);
+    byDate[date] = running;
+  }
+
+  return {
+    overdue: row.overdue,
+    byDate,
+  };
+};
+
+export const collectContributorsUpToDate = (
+  row: Pick<PrepRow, "overdueContributors" | "contributorsByDate">,
+  dates: readonly string[],
+  targetDate: string
+): PrepContributor[] => {
+  const combined: PrepContributor[] = [...row.overdueContributors];
+
+  for (const date of dates) {
+    if (date > targetDate) {
+      break;
+    }
+
+    const entries = row.contributorsByDate[date];
+
+    if (entries !== undefined) {
+      combined.push(...entries);
+    }
+  }
+
+  return combined;
+};
+
+export const collectDayOverviewOrders = (
+  rows: readonly PrepRow[],
+  scope: PrepDayOverviewScope
+): PrepDayOverviewOrder[] => {
+  const byOrderId = new Map<number, PrepDayOverviewOrder>();
+
+  for (const row of rows) {
+    const contributors =
+      scope.kind === "overdue"
+        ? row.overdueContributors
+        : (row.contributorsByDate[scope.date] ?? []);
+
+    for (const contributor of contributors) {
+      let orderEntry = byOrderId.get(contributor.orderId);
+
+      if (orderEntry === undefined) {
+        orderEntry = {
+          orderId: contributor.orderId,
+          orderNo: contributor.orderNo,
+          customerName: contributor.customerName,
+          dueOn: contributor.dueOn,
+          items: [],
+        };
+        byOrderId.set(contributor.orderId, orderEntry);
+      }
+
+      orderEntry.items.push({
+        stockItemId: row.stockItemId,
+        name: row.name,
+        unit: row.unit,
+        isEggless: row.isEggless,
+        quantity: contributor.quantity,
+        directQuantity: contributor.directQuantity,
+        boxQuantity: contributor.boxQuantity,
+        lines: contributor.lines,
+      });
+    }
+  }
+
+  return [...byOrderId.values()].toSorted((left, right) => {
+    if (left.dueOn !== right.dueOn) {
+      return left.dueOn < right.dueOn ? -1 : 1;
+    }
+
+    if (left.orderNo !== right.orderNo) {
+      return left.orderNo < right.orderNo ? -1 : 1;
+    }
+
+    return left.orderId - right.orderId;
+  });
 };
