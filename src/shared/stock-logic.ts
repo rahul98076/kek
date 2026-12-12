@@ -1,4 +1,11 @@
-import type { DerivedOrderStatus } from "./domain";
+import type { DerivedOrderStatus, StockUnit } from "./domain";
+
+export type WeightInputUnit = "g" | "kg";
+
+const INTEGER_INPUT_RE = /^(?<sign>[+-])?(?<digits>\d+)$/u;
+
+const DECIMAL_KG_INPUT_RE =
+  /^(?<sign>[+-])?(?:(?<whole>\d+)(?:\.(?<frac>\d*))?|\.(?<leadFrac>\d+))$/u;
 
 export interface StockComponentQuantity {
   stockItemId: number;
@@ -277,4 +284,107 @@ export const getOrderEditLocks = (
     lockNotes: false,
     lockPayments: false,
   };
+};
+
+export type ParsedStockQuantity =
+  | { ok: true; value: number }
+  | { ok: false; error: string };
+
+const parseKgStringToGrams = (
+  trimmed: string,
+  allowNegative: boolean
+): ParsedStockQuantity => {
+  const match = DECIMAL_KG_INPUT_RE.exec(trimmed);
+
+  if (match?.groups === undefined) {
+    return {
+      ok: false,
+      error: allowNegative
+        ? "Enter a valid weight in kg (e.g. -0.5 or 3.4)"
+        : "Enter a valid weight in kg (e.g. 3.4 or 0.9)",
+    };
+  }
+
+  const sign = match.groups.sign === "-" ? -1 : 1;
+
+  if (sign < 0 && !allowNegative) {
+    return { ok: false, error: "Weight must be greater than 0" };
+  }
+
+  const wholePart = match.groups.whole ?? "0";
+  const fracPart = match.groups.frac ?? match.groups.leadFrac ?? "";
+
+  if (fracPart.length > 3) {
+    return {
+      ok: false,
+      error: "Use up to 3 decimal places for kg (1 g precision)",
+    };
+  }
+
+  const whole = Number(wholePart);
+  const paddedFrac = Number(fracPart.padEnd(3, "0"));
+  const magnitude = whole * 1000 + paddedFrac;
+
+  if (!Number.isSafeInteger(magnitude) || magnitude < 1) {
+    return {
+      ok: false,
+      error: allowNegative
+        ? "Adjustment cannot be zero"
+        : "Weight must be at least 1 g (0.001 kg)",
+    };
+  }
+
+  return { ok: true, value: sign * magnitude };
+};
+
+/**
+ * Parses a user-entered stock quantity into the stored integer base unit (`g` or `pc`).
+ * Accepts decimal kg (up to 3 decimal places) using exact integer math when `itemUnit === "g"` and `weightUnit === "kg"`.
+ */
+export const parseStockQuantityInput = (
+  raw: string,
+  itemUnit: StockUnit,
+  weightUnit: WeightInputUnit,
+  options?: { allowNegative?: boolean }
+): ParsedStockQuantity => {
+  const allowNegative = options?.allowNegative === true;
+  const trimmed = raw.trim();
+
+  if (trimmed.length === 0) {
+    return { ok: false, error: "Enter a quantity" };
+  }
+
+  if (itemUnit === "g" && weightUnit === "kg") {
+    return parseKgStringToGrams(trimmed, allowNegative);
+  }
+
+  const match = INTEGER_INPUT_RE.exec(trimmed);
+
+  if (match?.groups === undefined) {
+    return {
+      ok: false,
+      error: allowNegative
+        ? "Enter a non-zero whole number"
+        : "Enter a whole number of at least 1",
+    };
+  }
+
+  const sign = match.groups.sign === "-" ? -1 : 1;
+
+  if (sign < 0 && !allowNegative) {
+    return { ok: false, error: "Enter a whole number of at least 1" };
+  }
+
+  const magnitude = Number(match.groups.digits);
+
+  if (!Number.isSafeInteger(magnitude) || magnitude < 1) {
+    return {
+      ok: false,
+      error: allowNegative
+        ? "Adjustment cannot be zero"
+        : "Enter a whole number of at least 1",
+    };
+  }
+
+  return { ok: true, value: sign * magnitude };
 };

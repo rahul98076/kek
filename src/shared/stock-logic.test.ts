@@ -7,6 +7,7 @@ import {
   findPackedLinesToUnpack,
   getOrderEditLocks,
   hasLineStockFootprintChanged,
+  parseStockQuantityInput,
 } from "./stock-logic";
 import type { OrderAction } from "./stock-logic";
 
@@ -274,5 +275,47 @@ describe("findPackedLinesToUnpack", () => {
         reason: "removed",
       },
     ]);
+  });
+});
+
+describe("parseStockQuantityInput", () => {
+  it("converts decimal kg inputs into exact integer grams", () => {
+    expect(parseStockQuantityInput("3.4", "g", "kg")).toEqual({
+      ok: true,
+      value: 3400,
+    });
+    expect(parseStockQuantityInput("0.9", "g", "kg")).toEqual({
+      ok: true,
+      value: 900,
+    });
+    expect(parseStockQuantityInput(".29", "g", "kg")).toEqual({
+      ok: true,
+      value: 290,
+    });
+    expect(parseStockQuantityInput("1.255", "g", "kg")).toEqual({
+      ok: true,
+      value: 1255,
+    });
+    expect(
+      parseStockQuantityInput("-0.35", "g", "kg", { allowNegative: true })
+    ).toEqual({
+      ok: true,
+      value: -350,
+    });
+  });
+
+  it("rejects sub-gram precision, zero, and disallowed negatives", () => {
+    expect(parseStockQuantityInput("1.2345", "g", "kg").ok).toBe(false);
+    expect(parseStockQuantityInput("0", "g", "kg").ok).toBe(false);
+    expect(parseStockQuantityInput("-1.5", "g", "kg").ok).toBe(false);
+    expect(parseStockQuantityInput("900.5", "g", "g").ok).toBe(false);
+    expect(parseStockQuantityInput("900", "g", "g")).toEqual({
+      ok: true,
+      value: 900,
+    });
+    expect(parseStockQuantityInput("6", "pc", "kg")).toEqual({
+      ok: true,
+      value: 6,
+    });
   });
 });

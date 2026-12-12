@@ -6,7 +6,7 @@ const inrFormatter = new Intl.NumberFormat("en-IN", {
 
 const kgFormatter = new Intl.NumberFormat("en-IN", {
   minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
+  maximumFractionDigits: 3,
 });
 
 const ISO_DATE_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;

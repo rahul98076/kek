@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
 import { useState } from "react";
 import type * as React from "react";
 
@@ -20,6 +21,11 @@ import { STOCK_GROUP_LABELS } from "@/lib/labels";
 import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
 import { STOCK_GROUPS } from "../../../shared/domain";
+import { parseStockQuantityInput } from "../../../shared/stock-logic";
+import type {
+  ParsedStockQuantity,
+  WeightInputUnit,
+} from "../../../shared/stock-logic";
 
 const StockItemOptions = ({
   items,
@@ -51,6 +57,140 @@ const StockItemOptions = ({
   </>
 );
 
+const WeightUnitToggle = ({
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  value: WeightInputUnit;
+  onChange: (next: WeightInputUnit) => void;
+  ariaLabel: string;
+}) => (
+  <fieldset
+    aria-label={ariaLabel}
+    className="border-border bg-muted/70 inline-flex shrink-0 rounded-md border p-0.5"
+  >
+    {(["g", "kg"] as const).map((unit) => {
+      const isActive = value === unit;
+
+      return (
+        <button
+          key={unit}
+          type="button"
+          aria-pressed={isActive}
+          onClick={() => {
+            onChange(unit);
+          }}
+          className={cn(
+            "cursor-pointer rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
+            isActive
+              ? "bg-card text-foreground shadow-xs"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {unit}
+        </button>
+      );
+    })}
+  </fieldset>
+);
+
+const formatGramConversionHint = (
+  grams: number,
+  weightUnit: WeightInputUnit
+): string => {
+  if (weightUnit !== "kg") {
+    return "";
+  }
+
+  const absGrams = Math.abs(grams).toLocaleString("en-IN");
+  const sign = grams < 0 ? "−" : "";
+
+  return `${formatQuantity(grams, "g")} (${sign}${absGrams} g) · `;
+};
+
+interface StockQuantityInputProps {
+  id: string;
+  labelPrefix: string;
+  toggleAriaLabel: string;
+  selectedItem: StockOnHandItem | undefined;
+  weightUnit: WeightInputUnit;
+  onWeightUnitChange: (next: WeightInputUnit) => void;
+  value: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+  allowNegative?: boolean;
+  parsedResult?: ParsedStockQuantity | null;
+}
+
+const StockQuantityInput = ({
+  id,
+  labelPrefix,
+  toggleAriaLabel,
+  selectedItem,
+  weightUnit,
+  onWeightUnitChange,
+  value,
+  onChange,
+  placeholder,
+  allowNegative = false,
+  parsedResult = null,
+}: StockQuantityInputProps) => {
+  const isGramItem = selectedItem?.unit === "g";
+  const displayUnit = isGramItem ? weightUnit : (selectedItem?.unit ?? "units");
+
+  let inputMode: React.HTMLAttributes<HTMLInputElement>["inputMode"] =
+    "numeric";
+
+  if (allowNegative) {
+    inputMode = undefined;
+  } else if (isGramItem && weightUnit === "kg") {
+    inputMode = "decimal";
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={id}>
+          {labelPrefix} ({displayUnit})
+        </Label>
+        {isGramItem ? (
+          <WeightUnitToggle
+            value={weightUnit}
+            onChange={onWeightUnitChange}
+            ariaLabel={toggleAriaLabel}
+          />
+        ) : null}
+      </div>
+      <Input
+        id={id}
+        type="text"
+        inputMode={inputMode}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+        placeholder={placeholder}
+        required
+      />
+      {selectedItem !== undefined && parsedResult?.ok === true ? (
+        <p className="text-muted-foreground text-xs tabular-nums">
+          {isGramItem
+            ? formatGramConversionHint(parsedResult.value, weightUnit)
+            : ""}
+          On hand: {formatQuantity(selectedItem.onHand, selectedItem.unit)} →{" "}
+          <strong className="text-foreground">
+            {formatQuantity(
+              selectedItem.onHand + parsedResult.value,
+              selectedItem.unit
+            )}
+          </strong>
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
 interface LogBatchDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -76,30 +216,39 @@ export const LogBatchDialog = ({
     initialId > 0 ? String(initialId) : ""
   );
 
+  const [weightUnit, setWeightUnit] = useState<WeightInputUnit>("kg");
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const selectedItem = items.find((item) => String(item.id) === stockItemId);
-  const parsedQty = Number(quantity.trim());
-  const isValidPreview = Number.isInteger(parsedQty) && parsedQty >= 1;
+
+  const parsedResult =
+    selectedItem === undefined
+      ? null
+      : parseStockQuantityInput(quantity, selectedItem.unit, weightUnit);
 
   const mutation = useMutation({
     mutationFn: async () => {
       const parsedId = Number(stockItemId);
 
-      if (!Number.isInteger(parsedId) || parsedId <= 0) {
+      if (
+        !Number.isInteger(parsedId) ||
+        parsedId <= 0 ||
+        selectedItem === undefined ||
+        parsedResult === null
+      ) {
         throw new Error("Select a stock item");
       }
 
-      if (!Number.isInteger(parsedQty) || parsedQty < 1) {
-        throw new Error("Batch quantity must be a whole number of at least 1");
+      if (!parsedResult.ok) {
+        throw new Error(parsedResult.error);
       }
 
       const res = await api.api.stock.batch.$post({
         json: {
           stockItemId: parsedId,
-          quantity: parsedQty,
+          quantity: parsedResult.value,
           note: note.trim() || null,
         },
       });
@@ -128,6 +277,12 @@ export const LogBatchDialog = ({
     mutation.mutate();
   };
 
+  let batchPlaceholder = "e.g. 6";
+
+  if (selectedItem?.unit === "g") {
+    batchPlaceholder = weightUnit === "kg" ? "e.g. 3.4 or 0.9" : "e.g. 900";
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
@@ -155,35 +310,18 @@ export const LogBatchDialog = ({
             </NativeSelect>
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="batch-quantity">
-              Quantity ({selectedItem?.unit ?? "units"})
-            </Label>
-            <Input
-              id="batch-quantity"
-              type="number"
-              min={1}
-              step={1}
-              value={quantity}
-              onChange={(event) => {
-                setQuantity(event.target.value);
-              }}
-              placeholder={selectedItem?.unit === "g" ? "e.g. 2000" : "e.g. 6"}
-              required
-            />
-            {selectedItem !== undefined && isValidPreview ? (
-              <p className="text-muted-foreground text-xs">
-                On hand:{" "}
-                {formatQuantity(selectedItem.onHand, selectedItem.unit)} →{" "}
-                <strong className="text-foreground">
-                  {formatQuantity(
-                    selectedItem.onHand + parsedQty,
-                    selectedItem.unit
-                  )}
-                </strong>
-              </p>
-            ) : null}
-          </div>
+          <StockQuantityInput
+            id="batch-quantity"
+            labelPrefix="Quantity"
+            toggleAriaLabel="Batch weight unit"
+            selectedItem={selectedItem}
+            weightUnit={weightUnit}
+            onWeightUnitChange={setWeightUnit}
+            value={quantity}
+            onChange={setQuantity}
+            placeholder={batchPlaceholder}
+            parsedResult={parsedResult}
+          />
 
           <div className="space-y-1">
             <Label htmlFor="batch-note">Note (optional)</Label>
@@ -243,32 +381,35 @@ export const AdjustStockDialog = ({
     initialId > 0 ? String(initialId) : ""
   );
 
+  const [weightUnit, setWeightUnit] = useState<WeightInputUnit>("g");
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const selectedItem = items.find((item) => String(item.id) === stockItemId);
-  const parsedDelta = Number(delta.trim());
 
-  const isValidPreview =
-    delta.trim().length > 0 &&
-    Number.isInteger(parsedDelta) &&
-    parsedDelta !== 0;
+  const parsedResult =
+    selectedItem === undefined
+      ? null
+      : parseStockQuantityInput(delta, selectedItem.unit, weightUnit, {
+          allowNegative: true,
+        });
 
   const mutation = useMutation({
     mutationFn: async () => {
       const parsedId = Number(stockItemId);
 
-      if (!Number.isInteger(parsedId) || parsedId <= 0) {
+      if (
+        !Number.isInteger(parsedId) ||
+        parsedId <= 0 ||
+        selectedItem === undefined ||
+        parsedResult === null
+      ) {
         throw new Error("Select a stock item");
       }
 
-      if (
-        delta.trim().length === 0 ||
-        !Number.isInteger(parsedDelta) ||
-        parsedDelta === 0
-      ) {
-        throw new Error("Adjustment must be a non-zero whole number");
+      if (!parsedResult.ok) {
+        throw new Error(parsedResult.error);
       }
 
       const trimmedNote = note.trim();
@@ -280,7 +421,7 @@ export const AdjustStockDialog = ({
       const res = await api.api.stock.adjust.$post({
         json: {
           stockItemId: parsedId,
-          delta: parsedDelta,
+          delta: parsedResult.value,
           note: trimmedNote,
         },
       });
@@ -308,6 +449,13 @@ export const AdjustStockDialog = ({
     setError(null);
     mutation.mutate();
   };
+
+  let adjustPlaceholder = "e.g. -1 or 2";
+
+  if (selectedItem?.unit === "g") {
+    adjustPlaceholder =
+      weightUnit === "kg" ? "e.g. -0.35 or 1.2" : "e.g. -100 or 250";
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -337,36 +485,19 @@ export const AdjustStockDialog = ({
             </NativeSelect>
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="adjust-delta">
-              Adjustment ({selectedItem?.unit ?? "units"})
-            </Label>
-            <Input
-              id="adjust-delta"
-              type="number"
-              step={1}
-              value={delta}
-              onChange={(event) => {
-                setDelta(event.target.value);
-              }}
-              placeholder={
-                selectedItem?.unit === "g" ? "e.g. -100 or 250" : "e.g. -1 or 2"
-              }
-              required
-            />
-            {selectedItem !== undefined && isValidPreview ? (
-              <p className="text-muted-foreground text-xs">
-                On hand:{" "}
-                {formatQuantity(selectedItem.onHand, selectedItem.unit)} →{" "}
-                <strong className="text-foreground">
-                  {formatQuantity(
-                    selectedItem.onHand + parsedDelta,
-                    selectedItem.unit
-                  )}
-                </strong>
-              </p>
-            ) : null}
-          </div>
+          <StockQuantityInput
+            id="adjust-delta"
+            labelPrefix="Adjustment"
+            toggleAriaLabel="Adjustment weight unit"
+            selectedItem={selectedItem}
+            weightUnit={weightUnit}
+            onWeightUnitChange={setWeightUnit}
+            value={delta}
+            onChange={setDelta}
+            placeholder={adjustPlaceholder}
+            allowNegative
+            parsedResult={parsedResult}
+          />
 
           <div className="space-y-1">
             <Label htmlFor="adjust-note">Reason / note (required)</Label>
@@ -422,12 +553,14 @@ export const ConvertStockDialog = ({
     defaultFrom > 0 ? String(defaultFrom) : ""
   );
 
+  const [fromWeightUnit, setFromWeightUnit] = useState<WeightInputUnit>("g");
   const [fromQuantity, setFromQuantity] = useState("1");
 
   const [toStockItemId, setToStockItemId] = useState(
     defaultTo > 0 ? String(defaultTo) : ""
   );
 
+  const [toWeightUnit, setToWeightUnit] = useState<WeightInputUnit>("g");
   const [toQuantity, setToQuantity] = useState("2");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -439,14 +572,12 @@ export const ConvertStockDialog = ({
     mutationFn: async () => {
       const fromId = Number(fromStockItemId);
       const toId = Number(toStockItemId);
-      const fromQty = Number(fromQuantity.trim());
-      const toQty = Number(toQuantity.trim());
 
-      if (!Number.isInteger(fromId) || fromId <= 0) {
+      if (!Number.isInteger(fromId) || fromId <= 0 || fromItem === undefined) {
         throw new Error("Select a source stock item");
       }
 
-      if (!Number.isInteger(toId) || toId <= 0) {
+      if (!Number.isInteger(toId) || toId <= 0 || toItem === undefined) {
         throw new Error("Select a target stock item");
       }
 
@@ -454,20 +585,32 @@ export const ConvertStockDialog = ({
         throw new Error("Source and target stock items must be different");
       }
 
-      if (!Number.isInteger(fromQty) || fromQty < 1) {
-        throw new Error("Source quantity must be a whole number of at least 1");
+      const fromParsed = parseStockQuantityInput(
+        fromQuantity,
+        fromItem.unit,
+        fromWeightUnit
+      );
+
+      if (!fromParsed.ok) {
+        throw new Error(`Source quantity: ${fromParsed.error}`);
       }
 
-      if (!Number.isInteger(toQty) || toQty < 1) {
-        throw new Error("Target quantity must be a whole number of at least 1");
+      const toParsed = parseStockQuantityInput(
+        toQuantity,
+        toItem.unit,
+        toWeightUnit
+      );
+
+      if (!toParsed.ok) {
+        throw new Error(`Target quantity: ${toParsed.error}`);
       }
 
       const res = await api.api.stock.convert.$post({
         json: {
           fromStockItemId: fromId,
-          fromQuantity: fromQty,
+          fromQuantity: fromParsed.value,
           toStockItemId: toId,
-          toQuantity: toQty,
+          toQuantity: toParsed.value,
           note: note.trim() || null,
         },
       });
@@ -510,8 +653,8 @@ export const ConvertStockDialog = ({
         <form onSubmit={handleSubmit} className="space-y-4">
           <ErrorBanner message={error} />
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="space-y-1 sm:col-span-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
               <Label htmlFor="convert-from-item">From item (−)</Label>
               <NativeSelect
                 id="convert-from-item"
@@ -535,26 +678,21 @@ export const ConvertStockDialog = ({
                 <StockItemOptions items={items} />
               </NativeSelect>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="convert-from-qty">
-                Qty ({fromItem?.unit ?? "u"})
-              </Label>
-              <Input
-                id="convert-from-qty"
-                type="number"
-                min={1}
-                step={1}
-                value={fromQuantity}
-                onChange={(event) => {
-                  setFromQuantity(event.target.value);
-                }}
-                required
-              />
-            </div>
+            <StockQuantityInput
+              id="convert-from-qty"
+              labelPrefix="Qty"
+              toggleAriaLabel="Source weight unit"
+              selectedItem={fromItem}
+              weightUnit={fromWeightUnit}
+              onWeightUnitChange={setFromWeightUnit}
+              value={fromQuantity}
+              onChange={setFromQuantity}
+              placeholder={fromWeightUnit === "kg" ? "e.g. 1.5" : "e.g. 1"}
+            />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="space-y-1 sm:col-span-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
               <Label htmlFor="convert-to-item">To item (+)</Label>
               <NativeSelect
                 id="convert-to-item"
@@ -574,22 +712,17 @@ export const ConvertStockDialog = ({
                 />
               </NativeSelect>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="convert-to-qty">
-                Qty ({toItem?.unit ?? "u"})
-              </Label>
-              <Input
-                id="convert-to-qty"
-                type="number"
-                min={1}
-                step={1}
-                value={toQuantity}
-                onChange={(event) => {
-                  setToQuantity(event.target.value);
-                }}
-                required
-              />
-            </div>
+            <StockQuantityInput
+              id="convert-to-qty"
+              labelPrefix="Qty"
+              toggleAriaLabel="Target weight unit"
+              selectedItem={toItem}
+              weightUnit={toWeightUnit}
+              onWeightUnitChange={setToWeightUnit}
+              value={toQuantity}
+              onChange={setToQuantity}
+              placeholder={toWeightUnit === "kg" ? "e.g. 0.85" : "e.g. 2"}
+            />
           </div>
 
           <div className="space-y-1">
