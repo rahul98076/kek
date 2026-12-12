@@ -8,19 +8,23 @@ import {
   Loader2Icon,
   PackageIcon,
   PlusIcon,
+  RefreshCwIcon,
   SettingsIcon,
   ShoppingBagIcon,
+  SparklesIcon,
   UsersIcon,
   UtensilsCrossedIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 
 import { ThemeSwitcher } from "@/components/theme-switcher";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -31,6 +35,16 @@ import {
   setMaintenanceMode,
   useMaintenanceMode,
 } from "@/lib/maintenance";
+import { hasUnsavedChanges } from "@/lib/unsaved-changes";
+import { useUpdateAvailable } from "@/lib/updates";
+import {
+  CHANGELOG_RELEASES,
+  markLatestChangelogSeen,
+  useSeenChangelogVersion,
+} from "@/routes/whats-new/whats-new-data";
+import { WhatsNewDialog } from "@/routes/whats-new/whats-new-dialog";
+
+import { selectUnseenReleases } from "../../shared/changelog";
 
 const NAV_ITEMS = [
   { to: "/orders", label: "Orders", icon: ShoppingBagIcon },
@@ -42,6 +56,7 @@ const NAV_ITEMS = [
   { to: "/reports", label: "Reports", icon: BarChart3Icon },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
   { to: "/help", label: "Help", icon: BookOpenIcon },
+  { to: "/whats-new", label: "What's new", icon: SparklesIcon },
 ] as const;
 
 const MORE_NAV_ITEMS = [
@@ -51,7 +66,67 @@ const MORE_NAV_ITEMS = [
   { to: "/reports", label: "Reports", icon: BarChart3Icon },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
   { to: "/help", label: "Help", icon: BookOpenIcon },
+  { to: "/whats-new", label: "What's new", icon: SparklesIcon },
 ] as const;
+
+const UpdateBanner = ({ onReload }: { onReload: () => void }) => (
+  <output
+    aria-live="polite"
+    className="border-primary/35 bg-primary/10 text-foreground mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm print:hidden"
+  >
+    <div className="flex items-center gap-2.5 font-medium">
+      <SparklesIcon className="text-primary size-4 shrink-0" />
+      <span>kek has been updated. Reload to get the latest version.</span>
+    </div>
+    <div className="flex items-center gap-2">
+      <Button type="button" size="sm" onClick={onReload}>
+        <RefreshCwIcon className="size-3.5" />
+        Reload
+      </Button>
+      <Button size="sm" variant="outline" asChild>
+        <a href="/whats-new" target="_blank" rel="noopener noreferrer">
+          What&apos;s new
+        </a>
+      </Button>
+    </div>
+  </output>
+);
+
+const UnsavedReloadDialog = ({
+  open,
+  onOpenChange,
+  onConfirmReload,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirmReload: () => void;
+}) => (
+  <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>Unsaved changes</DialogTitle>
+        <DialogDescription>
+          You have unsaved changes on this page. Reloading now will discard
+          them.
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            onOpenChange(false);
+          }}
+        >
+          Keep editing
+        </Button>
+        <Button type="button" variant="destructive" onClick={onConfirmReload}>
+          Reload anyway
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+);
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -71,8 +146,18 @@ const bottomTabClass = (isActive: boolean) =>
 
 export const AppLayout = () => {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [reloadConfirmOpen, setReloadConfirmOpen] = useState(false);
+  const [restoreStatusChecked, setRestoreStatusChecked] = useState(false);
+
   const location = useLocation();
   const isRestoring = useMaintenanceMode();
+  const updateAvailable = useUpdateAvailable();
+  const seenChangelogVersion = useSeenChangelogVersion();
+
+  const unseenReleases = useMemo(
+    () => selectUnseenReleases(CHANGELOG_RELEASES, seenChangelogVersion, 3),
+    [seenChangelogVersion]
+  );
 
   const isOrdersActive =
     location.pathname === "/orders" ||
@@ -86,6 +171,23 @@ export const AppLayout = () => {
   const isMoreActive =
     moreOpen ||
     MORE_NAV_ITEMS.some((item) => location.pathname.startsWith(item.to));
+
+  const handleRequestReload = (): void => {
+    if (hasUnsavedChanges()) {
+      setReloadConfirmOpen(true);
+
+      return;
+    }
+
+    window.location.reload();
+  };
+
+  const showWhatsNewDialog =
+    restoreStatusChecked &&
+    unseenReleases.length > 0 &&
+    !isRestoring &&
+    !updateAvailable &&
+    location.pathname !== "/whats-new";
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(min-width: 768px)");
@@ -124,10 +226,13 @@ export const AppLayout = () => {
 
         setMaintenanceMode(data.state === "restoring");
         observeDbGeneration(data.generation);
+        setRestoreStatusChecked(true);
       } catch {
         // Retry on next interval tick while server is restarting or restoring.
       }
     };
+
+    void pollStatus();
 
     const intervalMs = isRestoring ? 1000 : 30_000;
 
@@ -212,12 +317,19 @@ export const AppLayout = () => {
           <ul className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
+              const showDot = updateAvailable && item.to === "/whats-new";
 
               return (
                 <li key={item.to}>
                   <NavLink to={item.to} className={navLinkClass}>
                     <Icon className="size-4 shrink-0" />
                     <span>{item.label}</span>
+                    {showDot ? (
+                      <span
+                        aria-hidden="true"
+                        className="bg-primary ml-auto size-2 shrink-0 rounded-full"
+                      />
+                    ) : null}
                   </NavLink>
                 </li>
               );
@@ -242,6 +354,9 @@ export const AppLayout = () => {
               </span>
             </output>
           )}
+          {updateAvailable && !isRestoring ? (
+            <UpdateBanner onReload={handleRequestReload} />
+          ) : null}
           <Outlet />
         </div>
       </main>
@@ -335,6 +450,7 @@ export const AppLayout = () => {
             <ul className="grid grid-cols-2 gap-1.5">
               {MORE_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
+                const showDot = updateAvailable && item.to === "/whats-new";
 
                 return (
                   <li key={item.to}>
@@ -347,6 +463,12 @@ export const AppLayout = () => {
                     >
                       <Icon className="size-4 shrink-0" />
                       <span>{item.label}</span>
+                      {showDot ? (
+                        <span
+                          aria-hidden="true"
+                          className="bg-primary ml-auto size-2 shrink-0 rounded-full"
+                        />
+                      ) : null}
                     </NavLink>
                   </li>
                 );
@@ -358,6 +480,20 @@ export const AppLayout = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      <UnsavedReloadDialog
+        open={reloadConfirmOpen}
+        onOpenChange={setReloadConfirmOpen}
+        onConfirmReload={() => {
+          window.location.reload();
+        }}
+      />
+
+      <WhatsNewDialog
+        open={showWhatsNewDialog}
+        releases={unseenReleases}
+        onDismiss={markLatestChangelogSeen}
+      />
     </div>
   );
 };

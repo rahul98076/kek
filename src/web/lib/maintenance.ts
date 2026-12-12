@@ -17,6 +17,8 @@ interface ParsedGeneration {
 
 export type MaintenanceErrorCode = "maintenance" | "generation_mismatch";
 
+export type DbGenerationChangeReason = "restore" | "restart";
+
 export class MaintenanceError extends Error {
   readonly code: MaintenanceErrorCode;
 
@@ -36,7 +38,10 @@ let restoring = false;
 let currentGeneration: ParsedGeneration | null = null;
 
 const stateListeners = new Set<() => void>();
-const generationListeners = new Set<() => void>();
+
+const generationListeners = new Set<
+  (reason: DbGenerationChangeReason) => void
+>();
 
 export const getCurrentDbGeneration = (): string | null =>
   currentGeneration?.raw ?? null;
@@ -105,14 +110,21 @@ export const observeDbGeneration = (headerValue: string | null): void => {
     return;
   }
 
+  const isRestart =
+    !restoring && next.boot !== currentGeneration.boot && next.seq === 0;
+
+  const reason: DbGenerationChangeReason = isRestart ? "restart" : "restore";
+
   currentGeneration = next;
 
   for (const listener of generationListeners) {
-    listener();
+    listener(reason);
   }
 };
 
-export const onDbGenerationChange = (listener: () => void): (() => void) => {
+export const onDbGenerationChange = (
+  listener: (reason: DbGenerationChangeReason) => void
+): (() => void) => {
   generationListeners.add(listener);
 
   return () => {
@@ -217,7 +229,11 @@ export const apiFetch = async (
     }
   }
 
-  if (!urlString.includes("/api/backups/status") && response.status !== 503) {
+  if (
+    !urlString.includes("/api/backups/status") &&
+    !urlString.includes("/api/version") &&
+    response.status !== 503
+  ) {
     setMaintenanceMode(false);
   }
 

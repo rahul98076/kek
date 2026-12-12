@@ -14,9 +14,20 @@ import { createSettingsRoutes } from "./routes/settings";
 import { createStockRoutes } from "./routes/stock";
 import { createStockItemRoutes } from "./routes/stock-items";
 
+export interface BuildInfo {
+  buildId: string;
+  latestVersion: string | null;
+}
+
+const DEFAULT_BUILD_INFO: BuildInfo = {
+  buildId: "dev",
+  latestVersion: null,
+};
+
 const MAINTENANCE_EXEMPT_PATHS = new Set([
   "/api/health",
   "/api/backups/status",
+  "/api/version",
 ]);
 
 const RESTORE_TRIGGER_PATHS = new Set([
@@ -29,7 +40,10 @@ const MUTATING_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 const normalizePath = (rawPath: string): string =>
   rawPath.length > 1 && rawPath.endsWith("/") ? rawPath.slice(0, -1) : rawPath;
 
-export const createApp = (dbManager: DbManager) => {
+export const createApp = (
+  dbManager: DbManager,
+  buildInfo: BuildInfo = DEFAULT_BUILD_INFO
+) => {
   const getDb = () => dbManager.getDb();
 
   return new Hono()
@@ -91,6 +105,11 @@ export const createApp = (dbManager: DbManager) => {
       return c.res;
     })
     .get("/health", (c) => c.json({ ok: true }))
+    .get("/version", (c) => {
+      c.header("Cache-Control", "no-store");
+
+      return c.json(buildInfo);
+    })
     .route("/stock-items", createStockItemRoutes(getDb))
     .route("/stock", createStockRoutes(getDb))
     .route("/products", createProductRoutes(getDb))

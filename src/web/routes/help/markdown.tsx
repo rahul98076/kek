@@ -4,7 +4,7 @@ import {
 } from "@/routes/help/markdown-parser";
 import type { MarkdownBlock } from "@/routes/help/markdown-parser";
 
-const InlineText = ({ text }: { text: string }) => {
+export const InlineText = ({ text }: { text: string }) => {
   const tokens = parseInlineTokens(text);
 
   return (

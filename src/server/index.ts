@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+
 import { serveStatic } from "@hono/bun";
 import { Hono } from "hono";
+import { z } from "zod";
 
 import { createApp } from "./app";
+import type { BuildInfo } from "./app";
 import { createDbManager } from "./db/manager";
 import { seedMenu } from "./db/seed";
 import { startBackupScheduler } from "./services/backups";
@@ -9,6 +13,27 @@ import { startBackupScheduler } from "./services/backups";
 const WEB_ROOT = "./dist/web";
 const STATIC_FILE_EXT_RE = /\/[^/]+\.[a-z0-9]+$/iu;
 
+const buildInfoSchema = z.object({
+  buildId: z.string().min(1),
+  latestVersion: z.string().min(1).nullable(),
+});
+
+const readBuildInfo = (webRoot: string): BuildInfo => {
+  try {
+    const raw = readFileSync(`${webRoot}/build.json`, "utf-8");
+    const parsed = buildInfoSchema.safeParse(JSON.parse(raw));
+
+    if (parsed.success) {
+      return parsed.data;
+    }
+  } catch {
+    // Development runs without a production web bundle fall back to dev mode.
+  }
+
+  return { buildId: "dev", latestVersion: null };
+};
+
+const buildInfo = readBuildInfo(WEB_ROOT);
 const dbManager = createDbManager();
 
 if (seedMenu(dbManager.getDb())) {
@@ -45,7 +70,11 @@ const applyStaticHeaders = (pathname: string, headers: Headers): void => {
     return;
   }
 
-  if (pathname === "/" || pathname === "/index.html") {
+  if (
+    pathname === "/" ||
+    pathname === "/index.html" ||
+    pathname === "/build.json"
+  ) {
     headers.set("Cache-Control", "no-cache");
   }
 };
@@ -53,7 +82,7 @@ const applyStaticHeaders = (pathname: string, headers: Headers): void => {
 const serveIndex = serveStatic({ path: `${WEB_ROOT}/index.html` });
 
 const server = new Hono()
-  .route("/", createApp(dbManager))
+  .route("/", createApp(dbManager, buildInfo))
   .use("*", async (c, proceed) => {
     await proceed();
 

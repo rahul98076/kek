@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { AppLayout } from "@/components/app-layout";
 import { MaintenanceError, onDbGenerationChange } from "@/lib/maintenance";
 import { startThemeSync } from "@/lib/theme";
+import { hasUnsavedChanges } from "@/lib/unsaved-changes";
 import { CalendarPage } from "@/routes/calendar/calendar-page";
 import { CustomerDetailPage } from "@/routes/customers/customer-detail-page";
 import { CustomersPage } from "@/routes/customers/customers-page";
@@ -18,6 +19,7 @@ import { PrepPage } from "@/routes/prep/prep-page";
 import { PrintSlipsPage } from "@/routes/print/print-slips-page";
 import { ReportsPage } from "@/routes/reports/reports-page";
 import { SettingsPage } from "@/routes/settings/settings-page";
+import { WhatsNewPage } from "@/routes/whats-new/whats-new-page";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -48,7 +50,11 @@ export const App = () => {
 
   useEffect(
     () =>
-      onDbGenerationChange(() => {
+      onDbGenerationChange((reason) => {
+        if (reason === "restart" && hasUnsavedChanges()) {
+          return;
+        }
+
         queryClient.clear();
         setGenerationKey((prev) => prev + 1);
       }),
@@ -75,6 +81,7 @@ export const App = () => {
             <Route path="reports" element={<ReportsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="help" element={<HelpPage />} />
+            <Route path="whats-new" element={<WhatsNewPage />} />
             <Route path="*" element={<Navigate to="/orders" replace />} />
           </Route>
         </Routes>

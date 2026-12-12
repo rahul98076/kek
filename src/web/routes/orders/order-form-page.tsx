@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftIcon, RefreshCwIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type * as React from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -36,6 +36,7 @@ import {
   FULFILMENT_LABELS,
 } from "@/lib/labels";
 import { getCurrentDbGeneration, MaintenanceError } from "@/lib/maintenance";
+import { registerUnsavedCheck } from "@/lib/unsaved-changes";
 import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
 import {
@@ -698,6 +699,11 @@ const useOrderFormSubmit = ({
     },
     onError: (err) => {
       if (err instanceof MaintenanceError) {
+        if (err.code === "generation_mismatch") {
+          onCloseDuplicateDialog();
+          onError(err.message);
+        }
+
         return;
       }
 
@@ -752,6 +758,10 @@ const useOrderFormSubmit = ({
         loadedGeneration !== null &&
         getCurrentDbGeneration() !== loadedGeneration
       ) {
+        onError(
+          "The server restarted or the database was restored. Reload the page to continue."
+        );
+
         return;
       }
 
@@ -765,6 +775,10 @@ const useOrderFormSubmit = ({
     },
     onError: (err) => {
       if (err instanceof MaintenanceError) {
+        if (err.code === "generation_mismatch") {
+          onError(err.message);
+        }
+
         return;
       }
 
@@ -890,6 +904,67 @@ const OrderFormContent = ({
   );
 
   const [unpackDialogOpen, setUnpackDialogOpen] = useState(false);
+
+  const formSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        seasonId,
+        selectedCustomerId,
+        isCreatingNewCustomer,
+        newCustomer,
+        placedOn,
+        dueOn,
+        dueTime,
+        dueSlot,
+        fulfilment,
+        deliveryAddress,
+        deliveryPartner,
+        deliveryFee,
+        deliveryFeeMode,
+        discount,
+        discountPercent,
+        specialRequests,
+        remarks,
+        lines,
+        draftPayments,
+      }),
+    [
+      seasonId,
+      selectedCustomerId,
+      isCreatingNewCustomer,
+      newCustomer,
+      placedOn,
+      dueOn,
+      dueTime,
+      dueSlot,
+      fulfilment,
+      deliveryAddress,
+      deliveryPartner,
+      deliveryFee,
+      deliveryFeeMode,
+      discount,
+      discountPercent,
+      specialRequests,
+      remarks,
+      lines,
+      draftPayments,
+    ]
+  );
+
+  const initialSnapshotRef = useRef(formSnapshot);
+  const latestSnapshotRef = useRef(formSnapshot);
+
+  useEffect(() => {
+    latestSnapshotRef.current = formSnapshot;
+  }, [formSnapshot]);
+
+  useEffect(
+    () =>
+      registerUnsavedCheck(
+        () => latestSnapshotRef.current !== initialSnapshotRef.current
+      ),
+    []
+  );
 
   const seasonVariantIds = useMemo(() => {
     const selected = seasons.find((season) => String(season.id) === seasonId);
