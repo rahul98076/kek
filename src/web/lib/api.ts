@@ -77,6 +77,11 @@ type StockMovementsResponse = InferResponseType<
   200
 >;
 
+type StockItemHistoryResponse = InferResponseType<
+  (typeof api.api.stock)[":id"]["history"]["$get"],
+  200
+>;
+
 type PackAllResponse = InferResponseType<
   (typeof api.api.orders)[":id"]["pack-all"]["$post"],
   200
@@ -108,6 +113,10 @@ export type StockItem = StockItemsResponse["stockItems"][number];
 export type StockOnHandItem = StockOnHandResponse["items"][number];
 
 export type StockMovementItem = StockMovementsResponse["movements"][number];
+
+export type StockItemHistoryData = StockItemHistoryResponse;
+
+export type StockItemHistoryEntry = StockItemHistoryResponse["entries"][number];
 
 export type NegativeStockWarningItem = PackAllResponse["negativeStock"][number];
 
@@ -195,6 +204,8 @@ export const stockQueryKeys = {
   onHand: ["stock", "on-hand"] as const,
   movements: (filters: StockMovementFilters) =>
     ["stock", "movements", filters] as const,
+  itemHistory: (stockItemId: number) =>
+    ["stock", "item-history", stockItemId] as const,
 };
 
 export const orderQueryKeys = {

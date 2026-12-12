@@ -6,8 +6,11 @@ import {
   computeStockOnHand,
   findPackedLinesToUnpack,
   getOrderEditLocks,
+  groupMovementsByKolkataDay,
   hasLineStockFootprintChanged,
   parseStockQuantityInput,
+  summarizeStockHistory,
+  toKolkataIsoDate,
 } from "./stock-logic";
 import type { OrderAction } from "./stock-logic";
 
@@ -317,5 +320,120 @@ describe("parseStockQuantityInput", () => {
       ok: true,
       value: 6,
     });
+  });
+});
+
+describe("summarizeStockHistory", () => {
+  it("computes newest-first running balances and preserves the made - packed + adjusted === onHand invariant", () => {
+    const result = summarizeStockHistory([
+      { id: 1, delta: 1200, reason: "batch" as const },
+      { id: 2, delta: -500, reason: "pack" as const },
+      { id: 3, delta: -500, reason: "pack" as const },
+      { id: 4, delta: -250, reason: "pack" as const },
+      { id: 5, delta: 250, reason: "unpack" as const },
+      { id: 6, delta: -100, reason: "adjust" as const },
+      { id: 7, delta: -200, reason: "pack" as const },
+      { id: 8, delta: 50, reason: "restock_cancel" as const },
+      { id: 9, delta: 150, reason: "convert" as const },
+    ]);
+
+    expect(result.summary).toEqual({
+      onHand: 100,
+      madeTotal: 1200,
+      packedNet: 1150,
+      adjustedNet: 50,
+    });
+
+    expect(
+      result.summary.madeTotal -
+        result.summary.packedNet +
+        result.summary.adjustedNet
+    ).toBe(result.summary.onHand);
+
+    expect(
+      result.entries.map((entry) => ({
+        id: entry.id,
+        balanceAfter: entry.balanceAfter,
+      }))
+    ).toEqual([
+      { id: 9, balanceAfter: 100 },
+      { id: 8, balanceAfter: -50 },
+      { id: 7, balanceAfter: -100 },
+      { id: 6, balanceAfter: 100 },
+      { id: 5, balanceAfter: 200 },
+      { id: 4, balanceAfter: -50 },
+      { id: 3, balanceAfter: 200 },
+      { id: 2, balanceAfter: 700 },
+      { id: 1, balanceAfter: 1200 },
+    ]);
+  });
+
+  it("handles empty history and avoids negative zero for packedNet", () => {
+    const result = summarizeStockHistory([]);
+
+    expect(result.summary).toEqual({
+      onHand: 0,
+      madeTotal: 0,
+      packedNet: 0,
+      adjustedNet: 0,
+    });
+    expect(Object.is(result.summary.packedNet, -0)).toBe(false);
+    expect(result.entries).toEqual([]);
+  });
+
+  it("handles negative ending balance when packed exceeds logged batches", () => {
+    const result = summarizeStockHistory([
+      { id: 1, delta: 500, reason: "batch" as const },
+      { id: 2, delta: -750, reason: "pack" as const },
+    ]);
+
+    expect(result.summary).toEqual({
+      onHand: -250,
+      madeTotal: 500,
+      packedNet: 750,
+      adjustedNet: 0,
+    });
+    expect(
+      result.summary.madeTotal -
+        result.summary.packedNet +
+        result.summary.adjustedNet
+    ).toBe(result.summary.onHand);
+    expect(result.entries[0]?.balanceAfter).toBe(-250);
+    expect(result.entries[1]?.balanceAfter).toBe(500);
+  });
+});
+
+describe("toKolkataIsoDate and groupMovementsByKolkataDay", () => {
+  it("groups timestamps by Asia/Kolkata calendar day across UTC midnight", () => {
+    // 2026-12-11T18:29:59.999Z === 2026-12-11 23:59:59.999 IST
+    const justBeforeIstMidnight = Date.parse("2026-12-11T18:29:59.999Z");
+    // 2026-12-11T18:30:00.000Z === 2026-12-12 00:00:00.000 IST
+    const exactlyIstMidnight = Date.parse("2026-12-11T18:30:00.000Z");
+    // 2026-12-12T04:00:00.000Z === 2026-12-12 09:30:00.000 IST
+    const nextMorningIst = Date.parse("2026-12-12T04:00:00.000Z");
+
+    expect(toKolkataIsoDate(justBeforeIstMidnight)).toBe("2026-12-11");
+    expect(toKolkataIsoDate(exactlyIstMidnight)).toBe("2026-12-12");
+    expect(toKolkataIsoDate(nextMorningIst)).toBe("2026-12-12");
+
+    const grouped = groupMovementsByKolkataDay([
+      { id: 3, createdAt: nextMorningIst },
+      { id: 2, createdAt: exactlyIstMidnight },
+      { id: 1, createdAt: justBeforeIstMidnight },
+    ]);
+
+    expect(grouped).toEqual([
+      {
+        date: "2026-12-12",
+        items: [
+          { id: 3, createdAt: nextMorningIst },
+          { id: 2, createdAt: exactlyIstMidnight },
+        ],
+      },
+      {
+        date: "2026-12-11",
+        items: [{ id: 1, createdAt: justBeforeIstMidnight }],
+      },
+    ]);
   });
 });

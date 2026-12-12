@@ -6,8 +6,15 @@ import type {
   StockGroup,
   StockUnit,
 } from "../../shared/domain";
-import { computeLineStockNeeds } from "../../shared/stock-logic";
-import type { StockComponentQuantity } from "../../shared/stock-logic";
+import {
+  computeLineStockNeeds,
+  summarizeStockHistory,
+} from "../../shared/stock-logic";
+import type {
+  StockComponentQuantity,
+  StockHistoryEntry,
+  StockHistorySummary,
+} from "../../shared/stock-logic";
 import type { Db } from "../db/client";
 import { orderLines, orders, stockItems, stockMovements } from "../db/schema";
 
@@ -303,3 +310,86 @@ export const listStockMovements = (
     hasMore: filters.offset + movements.length < total,
   };
 };
+
+const DEFAULT_ITEM_HISTORY_LIMIT = 500;
+
+export type StockItemHistoryEntry = StockHistoryEntry<StockMovementRecord>;
+
+export interface StockItemHistoryResult {
+  item: StockOnHandItem;
+  summary: StockHistorySummary;
+  entries: StockItemHistoryEntry[];
+  totalCount: number;
+}
+
+export const getStockItemHistory = (
+  db: Db,
+  stockItemId: number,
+  maxEntries: number = DEFAULT_ITEM_HISTORY_LIMIT
+): StockItemHistoryResult | null =>
+  db.transaction(
+    (tx) => {
+      const itemRow = tx
+        .select({
+          id: stockItems.id,
+          name: stockItems.name,
+          unit: stockItems.unit,
+          group: stockItems.group,
+          isEggless: stockItems.isEggless,
+          isActive: stockItems.isActive,
+          sortOrder: stockItems.sortOrder,
+        })
+        .from(stockItems)
+        .where(eq(stockItems.id, stockItemId))
+        .get();
+
+      if (itemRow === undefined) {
+        return null;
+      }
+
+      const rows = tx
+        .select({
+          id: stockMovements.id,
+          stockItemId: stockMovements.stockItemId,
+          stockItemName: stockItems.name,
+          stockItemUnit: stockItems.unit,
+          stockItemIsEggless: stockItems.isEggless,
+          delta: stockMovements.delta,
+          reason: stockMovements.reason,
+          orderLineId: stockMovements.orderLineId,
+          orderId: orders.id,
+          orderNo: orders.orderNo,
+          lineName: orderLines.nameSnapshot,
+          note: stockMovements.note,
+          createdAt: stockMovements.createdAt,
+        })
+        .from(stockMovements)
+        .innerJoin(stockItems, eq(stockMovements.stockItemId, stockItems.id))
+        .leftJoin(orderLines, eq(stockMovements.orderLineId, orderLines.id))
+        .leftJoin(orders, eq(orderLines.orderId, orders.id))
+        .where(eq(stockMovements.stockItemId, stockItemId))
+        .orderBy(asc(stockMovements.createdAt), asc(stockMovements.id))
+        .all();
+
+      const chronological: StockMovementRecord[] = rows.map((row) => ({
+        ...row,
+        orderId: row.orderId ?? null,
+        orderNo: row.orderNo ?? null,
+        lineName: row.lineName ?? null,
+        createdAt: row.createdAt.getTime(),
+      }));
+
+      const summarized = summarizeStockHistory(chronological);
+
+      return {
+        item: {
+          ...itemRow,
+          onHand: summarized.summary.onHand,
+        },
+        summary: summarized.summary,
+        entries: summarized.entries.slice(0, maxEntries),
+        totalCount: chronological.length,
+      };
+    },
+    { behavior: "deferred" }
+  );

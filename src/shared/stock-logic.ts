@@ -1,4 +1,5 @@
-import type { DerivedOrderStatus, StockUnit } from "./domain";
+import type { DerivedOrderStatus, MovementReason, StockUnit } from "./domain";
+import { todayInKolkata } from "./order-logic";
 
 export type WeightInputUnit = "g" | "kg";
 
@@ -387,4 +388,122 @@ export const parseStockQuantityInput = (
   }
 
   return { ok: true, value: sign * magnitude };
+};
+
+export interface StockHistorySummary {
+  onHand: number;
+  madeTotal: number;
+  packedNet: number;
+  adjustedNet: number;
+}
+
+export type StockHistoryEntry<T> = T & {
+  balanceAfter: number;
+};
+
+export interface SummarizedStockHistory<T> {
+  summary: StockHistorySummary;
+  entries: StockHistoryEntry<T>[];
+}
+
+/**
+ * Computes per-item running balances and totals from chronological movements
+ * (ascending by createdAt, id). Returns entries newest-first with exact `balanceAfter`.
+ * Invariant: `madeTotal - packedNet + adjustedNet === onHand`.
+ */
+export const summarizeStockHistory = <
+  T extends { delta: number; reason: MovementReason },
+>(
+  movements: readonly T[]
+): SummarizedStockHistory<T> => {
+  let runningBalance = 0;
+  let madeTotal = 0;
+  let packedDeltaSum = 0;
+  let adjustedNet = 0;
+
+  const entries: StockHistoryEntry<T>[] = [];
+
+  for (const movement of movements) {
+    runningBalance += movement.delta;
+
+    switch (movement.reason) {
+      case "batch": {
+        madeTotal += movement.delta;
+        break;
+      }
+
+      case "pack":
+      case "unpack":
+      case "restock_cancel": {
+        packedDeltaSum += movement.delta;
+        break;
+      }
+
+      case "adjust":
+      case "convert": {
+        adjustedNet += movement.delta;
+        break;
+      }
+
+      default: {
+        break;
+      }
+    }
+
+    entries.push({
+      ...movement,
+      balanceAfter: runningBalance,
+    });
+  }
+
+  entries.reverse();
+
+  const packedNet = packedDeltaSum === 0 ? 0 : -packedDeltaSum;
+
+  return {
+    summary: {
+      onHand: runningBalance,
+      madeTotal,
+      packedNet,
+      adjustedNet,
+    },
+    entries,
+  };
+};
+
+/**
+ * Converts an epoch millisecond timestamp to its calendar date (`YYYY-MM-DD`)
+ * in the `Asia/Kolkata` timezone.
+ */
+export const toKolkataIsoDate = (epochMs: number): string =>
+  todayInKolkata(new Date(epochMs));
+
+export interface KolkataDayGroup<T> {
+  date: string;
+  items: T[];
+}
+
+/**
+ * Groups timestamped items by `Asia/Kolkata` calendar date (`YYYY-MM-DD`),
+ * sorted newest day first while preserving item order within each day.
+ */
+export const groupMovementsByKolkataDay = <T extends { createdAt: number }>(
+  movements: readonly T[]
+): KolkataDayGroup<T>[] => {
+  const byDate = new Map<string, T[]>();
+
+  for (const movement of movements) {
+    const date = toKolkataIsoDate(movement.createdAt);
+    const existing = byDate.get(date);
+
+    if (existing === undefined) {
+      byDate.set(date, [movement]);
+    } else {
+      existing.push(movement);
+    }
+  }
+
+  return [...byDate.entries()]
+    .toSorted(([leftDate], [rightDate]) => rightDate.localeCompare(leftDate))
+    .map(([date, items]) => ({ date, items }));
 };

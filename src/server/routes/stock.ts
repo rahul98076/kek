@@ -15,6 +15,7 @@ import { stockItems, stockMovements } from "../db/schema";
 import { jsonValidator, parseId } from "../lib/http";
 import {
   getSingleStockItemOnHand,
+  getStockItemHistory,
   listStockMovements,
   listStockOnHand,
 } from "../services/stock";
@@ -221,6 +222,22 @@ export const createStockRoutes = (getDb: () => Db) =>
       });
 
       return c.json(result);
+    })
+    .get("/:id/history", (c) => {
+      const id = parseId(c.req.param("id"));
+
+      if (id === null) {
+        return c.json({ error: "Invalid stock item ID" }, 400);
+      }
+
+      const db = getDb();
+      const history = getStockItemHistory(db, id);
+
+      if (history === null) {
+        return c.json({ error: "Stock item not found" }, 404);
+      }
+
+      return c.json(history);
     })
     .post("/batch", jsonValidator(logBatchSchema), (c) => {
       const db = getDb();

@@ -33,12 +33,17 @@ import { MOVEMENT_REASON_LABELS, STOCK_GROUP_LABELS } from "@/lib/labels";
 import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
 import { MOVEMENT_REASONS, STOCK_GROUPS } from "../../../shared/domain";
-import type { MovementReason } from "../../../shared/domain";
+import { BatchesLogTab } from "./batches-log-tab";
 import {
   AdjustStockDialog,
   ConvertStockDialog,
   LogBatchDialog,
 } from "./stock-action-dialogs";
+import {
+  NEGATIVE_STOCK_HINT,
+  REASON_BADGE_CLASS,
+  StockItemHistoryDialog,
+} from "./stock-item-history-dialog";
 
 const MOVEMENTS_PAGE_SIZE = 50;
 
@@ -49,20 +54,6 @@ const INITIAL_MOVEMENT_FILTERS: StockMovementFilters = {
   to: "",
   limit: MOVEMENTS_PAGE_SIZE,
   offset: 0,
-};
-
-const REASON_BADGE_CLASS: Record<MovementReason, string> = {
-  batch:
-    "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-200",
-  pack: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200",
-  unpack:
-    "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/60 dark:text-blue-200",
-  adjust:
-    "border-purple-200 bg-purple-50 text-purple-800 dark:border-purple-800/60 dark:bg-purple-950/60 dark:text-purple-200",
-  convert:
-    "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-200",
-  restock_cancel:
-    "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300",
 };
 
 const buildMovementQueryParams = (filters: StockMovementFilters) => ({
@@ -80,12 +71,27 @@ const hasActiveMovementFilters = (filters: StockMovementFilters): boolean =>
   filters.from.length > 0 ||
   filters.to.length > 0;
 
+type StockActionTarget = StockOnHandItem | "open" | null;
+
+const mergeDialogItems = (
+  items: readonly StockOnHandItem[],
+  target: StockActionTarget
+): readonly StockOnHandItem[] => {
+  if (target === null || target === "open") {
+    return items;
+  }
+
+  return items.some((item) => item.id === target.id)
+    ? items
+    : [...items, target];
+};
+
 interface OnHandTabContentProps {
   items: readonly StockOnHandItem[];
   search: string;
   onChangeSearch: (value: string) => void;
-  onLogBatch: (itemId: number) => void;
-  onAdjust: (itemId: number) => void;
+  onLogBatch: (item: StockOnHandItem) => void;
+  onAdjust: (item: StockOnHandItem) => void;
   onViewHistory: (itemId: number) => void;
 }
 
@@ -169,28 +175,44 @@ const OnHandTabContent = ({
                           : "flex flex-col gap-2 py-3 first:pt-0 last:pb-0 md:flex-row md:items-center md:justify-between md:py-2.5"
                       }
                     >
-                      <div className="flex min-w-0 flex-1 items-start justify-between gap-2 md:items-center">
-                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="font-medium">{item.name}</span>
-                          {item.isEggless ? <EgglessBadge /> : null}
-                          {item.isActive ? null : (
-                            <Badge variant="outline">Inactive</Badge>
-                          )}
-                          {isNegative ? (
-                            <Badge
-                              variant="outline"
-                              className="border-red-300 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-200"
-                            >
-                              Negative
-                            </Badge>
-                          ) : null}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onViewHistory(item.id);
+                        }}
+                        className="group focus-visible:ring-ring flex min-w-0 flex-1 cursor-pointer flex-col gap-1 rounded-sm text-left focus-visible:ring-2 focus-visible:outline-none"
+                      >
+                        <div className="flex w-full min-w-0 items-start justify-between gap-2 md:items-center">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <span className="font-medium group-hover:underline">
+                              {item.name}
+                            </span>
+                            {item.isEggless ? <EgglessBadge /> : null}
+                            {item.isActive ? null : (
+                              <Badge variant="outline">Inactive</Badge>
+                            )}
+                            {isNegative ? (
+                              <Badge
+                                variant="outline"
+                                className="border-red-300 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-200"
+                              >
+                                Negative
+                              </Badge>
+                            ) : null}
+                            <HistoryIcon className="text-muted-foreground/60 group-hover:text-foreground size-3.5 shrink-0 transition-colors" />
+                          </div>
+                          <span
+                            className={`shrink-0 text-right font-mono text-sm tabular-nums md:hidden ${qtyClass}`}
+                          >
+                            {formatQuantity(item.onHand, item.unit)}
+                          </span>
                         </div>
-                        <span
-                          className={`shrink-0 text-right font-mono text-sm tabular-nums md:hidden ${qtyClass}`}
-                        >
-                          {formatQuantity(item.onHand, item.unit)}
-                        </span>
-                      </div>
+                        {isNegative ? (
+                          <p className="text-destructive text-xs">
+                            {NEGATIVE_STOCK_HINT}
+                          </p>
+                        ) : null}
+                      </button>
 
                       <div className="flex items-center justify-between gap-2 md:justify-end">
                         <span
@@ -204,7 +226,7 @@ const OnHandTabContent = ({
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              onLogBatch(item.id);
+                              onLogBatch(item);
                             }}
                           >
                             <PlusIcon className="size-3.5" />
@@ -215,7 +237,7 @@ const OnHandTabContent = ({
                             size="sm"
                             variant="ghost"
                             onClick={() => {
-                              onAdjust(item.id);
+                              onAdjust(item);
                             }}
                           >
                             Adjust
@@ -587,15 +609,15 @@ export const InventoryPage = () => {
     INITIAL_MOVEMENT_FILTERS
   );
 
-  const [batchDialogTarget, setBatchDialogTarget] = useState<
-    number | "open" | null
-  >(null);
+  const [batchDialogTarget, setBatchDialogTarget] =
+    useState<StockActionTarget>(null);
 
-  const [adjustDialogTarget, setAdjustDialogTarget] = useState<
-    number | "open" | null
-  >(null);
+  const [adjustDialogTarget, setAdjustDialogTarget] =
+    useState<StockActionTarget>(null);
 
   const [convertDialogOpen, setConvertDialogOpen] = useState(false);
+
+  const [historyItemId, setHistoryItemId] = useState<number | null>(null);
 
   const stockQuery = useQuery({
     queryKey: stockQueryKeys.onHand,
@@ -704,7 +726,8 @@ export const InventoryPage = () => {
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
             <TabsTrigger value="on-hand">On hand ({items.length})</TabsTrigger>
-            <TabsTrigger value="movements">Movements</TabsTrigger>
+            <TabsTrigger value="batches">Batches</TabsTrigger>
+            <TabsTrigger value="movements">All history</TabsTrigger>
           </TabsList>
 
           <TabsContent value="on-hand" className="mt-4">
@@ -712,18 +735,27 @@ export const InventoryPage = () => {
               items={items}
               search={search}
               onChangeSearch={setSearch}
-              onLogBatch={(itemId) => {
-                setBatchDialogTarget(itemId);
+              onLogBatch={(item) => {
+                setBatchDialogTarget(item);
               }}
-              onAdjust={(itemId) => {
-                setAdjustDialogTarget(itemId);
+              onAdjust={(item) => {
+                setAdjustDialogTarget(item);
               }}
               onViewHistory={(itemId) => {
-                setMovementFilters({
-                  ...INITIAL_MOVEMENT_FILTERS,
-                  stockItemId: String(itemId),
-                });
-                setActiveTab("movements");
+                setHistoryItemId(itemId);
+              }}
+            />
+          </TabsContent>
+
+          <TabsContent value="batches" className="mt-4">
+            <BatchesLogTab
+              items={filterItems}
+              canLogBatch={items.length > 0}
+              onLogBatch={() => {
+                setBatchDialogTarget("open");
+              }}
+              onSelectItem={(itemId) => {
+                setHistoryItemId(itemId);
               }}
             />
           </TabsContent>
@@ -738,6 +770,24 @@ export const InventoryPage = () => {
         </Tabs>
       )}
 
+      {historyItemId === null ? null : (
+        <StockItemHistoryDialog
+          stockItemId={historyItemId}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setHistoryItemId(null);
+            }
+          }}
+          onLogBatch={(item) => {
+            setBatchDialogTarget(item);
+          }}
+          onAdjust={(item) => {
+            setAdjustDialogTarget(item);
+          }}
+        />
+      )}
+
       {batchDialogTarget === null ? null : (
         <LogBatchDialog
           open
@@ -746,9 +796,9 @@ export const InventoryPage = () => {
               setBatchDialogTarget(null);
             }
           }}
-          items={items}
+          items={mergeDialogItems(items, batchDialogTarget)}
           defaultStockItemId={
-            batchDialogTarget === "open" ? null : batchDialogTarget
+            batchDialogTarget === "open" ? null : batchDialogTarget.id
           }
         />
       )}
@@ -761,9 +811,9 @@ export const InventoryPage = () => {
               setAdjustDialogTarget(null);
             }
           }}
-          items={items}
+          items={mergeDialogItems(items, adjustDialogTarget)}
           defaultStockItemId={
-            adjustDialogTarget === "open" ? null : adjustDialogTarget
+            adjustDialogTarget === "open" ? null : adjustDialogTarget.id
           }
         />
       )}

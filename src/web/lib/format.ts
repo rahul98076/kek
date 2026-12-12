@@ -1,6 +1,6 @@
 import type { StockUnit } from "../../shared/domain";
 import { formatQuantity } from "../../shared/format";
-import { todayInKolkata } from "../../shared/order-logic";
+import { subtractDaysIso, todayInKolkata } from "../../shared/order-logic";
 
 export { formatQuantity, formatRupees } from "../../shared/format";
 
@@ -17,9 +17,31 @@ const dayMonthFormatter = new Intl.DateTimeFormat("en-IN", {
   timeZone: "UTC",
 });
 
+const weekdayDayMonthFormatter = new Intl.DateTimeFormat("en-IN", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+const weekdayDayMonthYearFormatter = new Intl.DateTimeFormat("en-IN", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 const dateTimeFormatter = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
   month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Kolkata",
+});
+
+const timeOnlyFormatter = new Intl.DateTimeFormat("en-IN", {
   hour: "numeric",
   minute: "2-digit",
   hour12: true,
@@ -47,6 +69,45 @@ export const formatSignedQuantity = (
 
 export const formatTimestamp = (epochMs: number): string =>
   dateTimeFormatter.format(new Date(epochMs));
+
+export const formatTimeOnly = (epochMs: number): string =>
+  timeOnlyFormatter.format(new Date(epochMs));
+
+export const formatBatchDayHeading = (
+  isoDate: string,
+  todayIso: string = todayInKolkata()
+): string => {
+  const match = ISO_DATE_RE.exec(isoDate);
+
+  if (match?.groups === undefined) {
+    return isoDate;
+  }
+
+  const year = Number(match.groups.year);
+  const currentYear = Number(todayIso.slice(0, 4));
+
+  const date = new Date(
+    Date.UTC(year, Number(match.groups.month) - 1, Number(match.groups.day))
+  );
+
+  const formattedDate = (
+    year === currentYear
+      ? weekdayDayMonthFormatter
+      : weekdayDayMonthYearFormatter
+  )
+    .format(date)
+    .replaceAll(",", "");
+
+  if (isoDate === todayIso) {
+    return `Today · ${formattedDate}`;
+  }
+
+  if (isoDate === subtractDaysIso(todayIso, 1)) {
+    return `Yesterday · ${formattedDate}`;
+  }
+
+  return formattedDate;
+};
 
 export const formatComponent = (
   quantity: number,
