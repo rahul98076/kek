@@ -1,0 +1,50 @@
+# What's new in kek
+
+Plain-English notes for every update to kek, newest first.
+
+## 2026.12.12-2 — Stock history, Batches tab, and What's new
+
+- Tap any item on **Inventory** to see when stock was added, packed, or adjusted, with a running balance.
+- New **Batches** tab on **Inventory** shows what was made each day.
+- Items below zero show a reminder to log the batch or adjust stock.
+- New **What's new** page and update notice when kek gets an update.
+
+## 2026.12.12 — Enter weights in kg
+
+- Switch between **g** and **kg** when logging batches, adjusting stock, or converting items (for example, `3.4 kg` or `0.9 kg`).
+- See the exact gram conversion and new on-hand total before saving.
+
+## 2026.12.11-2 — Calendar made for phones
+
+- Compact **Month** grid on phones showing each day's order count and darker shading on busy days.
+- Selected day's orders appear below the grid with customer name first, status stripe, **Print day slips**, and **What to make**.
+- New **Upcoming** list shows every upcoming day with orders.
+
+## 2026.12.11 — Prep By day chart and phone layout polish
+
+- New **By day** view on **Prep** shows dates as rows and items as columns, with a **Per day** and **Running total** switch.
+- Tap any Prep number to see each order line and **Direct** vs. **From boxes** totals.
+- Orders with the same item listed more than once show a gentle reminder.
+- New bottom bar on phones (**Orders · Prep · Calendar · New · More**), collapsible order filters, sticky **Save** bar on the order form, cleaner order actions, and mobile cards on **Inventory** and **Reports**.
+
+## 2026.12.07 — Easier menu additions
+
+- New menu sizes automatically join the active season menu.
+- When you add a menu size, you can also create its kitchen stock item.
+
+## 2026.12.06 — 1 kg sweets, weight totals, and quantity buttons
+
+- Added **1 kg** options for sweets and chocolates.
+- Multi-unit weight items show the total weight (for example, `8 × 1/2 kg = 4 kg`) on orders and packing slips.
+- Easier quantity input with `−` and `+` buttons.
+
+## 2026.12.05 — User guide, Sage green theme, and dark mode
+
+- Added the **Help** guide with screenshots and a printable kitchen PDF.
+- Softer Sage green theme, dark mode (**Light / Dark / System**), and the rose cake app icon.
+
+## 2026.12.04 — First release of kek
+
+- Orders, customers, payments, and per-season order numbers.
+- Menu and season setup with assorted and custom boxes and eggless swap.
+- Stock tracking, packing, **Prep** totals, **Calendar**, packing slips, WhatsApp order summaries, **Reports**, and automatic daily backups.

@@ -63,6 +63,12 @@ Never copy `./data/kek.db`, `./data/kek.db-wal`, or `./data/kek.db-shm` directly
 
 Run these commands from `/home/rahul/projects/kek` on `servo1`.
 
+### Release checklist
+
+1. Add a plain-English entry at the top of `docs/CHANGELOG.md` with today's date (`## YYYY.MM.DD — Title`, or `## YYYY.MM.DD-2 — Title`, `-3`, and so on for additional releases on the same day).
+2. Commit and push to `main`.
+3. Rebuild on `servo1` with `docker compose up -d --build` (each build gets a fresh build ID automatically, prompting open devices to reload).
+
 ### Update and rebuild
 
 ```bash
