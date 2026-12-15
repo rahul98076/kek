@@ -3,7 +3,11 @@ import { useMemo, useState } from "react";
 import { EgglessBadge } from "@/components/status-badges";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import type { PrepRowData, PrepSummaryResponse } from "@/lib/api";
+import type {
+  PrepBoxRowData,
+  PrepRowData,
+  PrepSummaryResponse,
+} from "@/lib/api";
 import { formatQuantity } from "@/lib/format";
 import { STOCK_GROUP_LABELS } from "@/lib/labels";
 
@@ -24,13 +28,29 @@ export type PrepByDayCellSelection =
         | { kind: "upToDate"; date: string };
     }
   | {
+      kind: "box";
+      boxKey: string;
+      scope:
+        | { kind: "overdue" }
+        | { kind: "toPack" }
+        | { kind: "date"; date: string }
+        | { kind: "upToDate"; date: string };
+    }
+  | {
       kind: "day";
       scope: { kind: "overdue" } | { kind: "date"; date: string };
     };
 
-interface ColumnGroup {
-  group: StockGroup;
-  rows: PrepRowData[];
+type PrepByDayGroupFilter = StockGroup | "all" | "boxes";
+
+type MatrixColumn =
+  | { kind: "box"; key: string; box: PrepBoxRowData }
+  | { kind: "item"; key: string; row: PrepRowData };
+
+interface MatrixColumnGroup {
+  key: string;
+  label: string;
+  columns: MatrixColumn[];
 }
 
 const ISO_DATE_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
@@ -82,6 +102,45 @@ const getHeatCellClass = (value: number, maxValue: number): string => {
   return "bg-primary/35 dark:bg-primary/45";
 };
 
+const formatMatrixValue = (column: MatrixColumn, value: number): string =>
+  column.kind === "box"
+    ? String(value)
+    : formatQuantity(value, column.row.unit);
+
+const getColumnOverdue = (column: MatrixColumn): number =>
+  column.kind === "box" ? column.box.overdue : column.row.overdue;
+
+const getColumnDayValue = (column: MatrixColumn, date: string): number =>
+  column.kind === "box"
+    ? (column.box.byDate[date] ?? 0)
+    : (column.row.byDate[date] ?? 0);
+
+const getColumnTotal = (column: MatrixColumn): number =>
+  column.kind === "box" ? column.box.toPack : column.row.needed;
+
+const buildColumnSelection = (
+  column: MatrixColumn,
+  scope:
+    | { kind: "overdue" }
+    | { kind: "total" }
+    | { kind: "date"; date: string }
+    | { kind: "upToDate"; date: string }
+): PrepByDayCellSelection => {
+  if (column.kind === "box") {
+    return {
+      kind: "box",
+      boxKey: column.box.key,
+      scope: scope.kind === "total" ? { kind: "toPack" } : scope,
+    };
+  }
+
+  return {
+    kind: "item",
+    stockItemId: column.row.stockItemId,
+    scope: scope.kind === "total" ? { kind: "needed" } : scope,
+  };
+};
+
 interface PrepByDayViewProps {
   data: PrepSummaryResponse;
   onSelect: (selection: PrepByDayCellSelection) => void;
@@ -89,11 +148,18 @@ interface PrepByDayViewProps {
 
 export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
   const [mode, setMode] = useState<PrepByDayMode>("per-day");
-  const [selectedGroup, setSelectedGroup] = useState<StockGroup | "all">("all");
+
+  const [selectedGroup, setSelectedGroup] =
+    useState<PrepByDayGroupFilter>("all");
 
   const demandRows = useMemo(
     () => data.rows.filter((row) => row.needed > 0),
     [data.rows]
+  );
+
+  const activeBoxes = useMemo(
+    () => data.boxes.filter((box) => box.toPack > 0),
+    [data.boxes]
   );
 
   const activeGroups = useMemo(() => {
@@ -102,65 +168,109 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
     return STOCK_GROUPS.filter((group) => present.has(group));
   }, [demandRows]);
 
-  const effectiveGroup: StockGroup | "all" =
-    selectedGroup === "all" || activeGroups.includes(selectedGroup)
-      ? selectedGroup
-      : "all";
+  const effectiveGroup: PrepByDayGroupFilter = useMemo(() => {
+    if (selectedGroup === "all") {
+      return "all";
+    }
 
-  const columnGroups = useMemo((): ColumnGroup[] => {
-    const targetGroups =
-      effectiveGroup === "all" ? activeGroups : [effectiveGroup];
+    if (selectedGroup === "boxes") {
+      return activeBoxes.length > 0 ? "boxes" : "all";
+    }
 
-    return targetGroups
-      .map((group) => ({
-        group,
-        rows: demandRows.filter((row) => row.group === group),
-      }))
-      .filter((section) => section.rows.length > 0);
-  }, [activeGroups, demandRows, effectiveGroup]);
+    return activeGroups.includes(selectedGroup) ? selectedGroup : "all";
+  }, [activeBoxes.length, activeGroups, selectedGroup]);
+
+  const columnGroups = useMemo((): MatrixColumnGroup[] => {
+    const sections: MatrixColumnGroup[] = [];
+
+    if (
+      (effectiveGroup === "all" || effectiveGroup === "boxes") &&
+      activeBoxes.length > 0
+    ) {
+      sections.push({
+        key: "boxes",
+        label: "Boxes",
+        columns: activeBoxes.map((box) => ({
+          kind: "box",
+          key: `box:${box.key}`,
+          box,
+        })),
+      });
+    }
+
+    if (effectiveGroup !== "boxes") {
+      const targetGroups =
+        effectiveGroup === "all" ? activeGroups : [effectiveGroup];
+
+      for (const group of targetGroups) {
+        const groupRows = demandRows.filter((row) => row.group === group);
+
+        if (groupRows.length > 0) {
+          sections.push({
+            key: `group:${group}`,
+            label: STOCK_GROUP_LABELS[group],
+            columns: groupRows.map((row) => ({
+              kind: "item",
+              key: `item:${row.stockItemId}`,
+              row,
+            })),
+          });
+        }
+      }
+    }
+
+    return sections;
+  }, [activeBoxes, activeGroups, demandRows, effectiveGroup]);
 
   const columns = useMemo(
-    () => columnGroups.flatMap((section) => section.rows),
+    () => columnGroups.flatMap((section) => section.columns),
     [columnGroups]
   );
 
-  const runningTotalsByItem = useMemo(() => {
+  const runningTotalsByCol = useMemo(() => {
     const map = new Map<
-      number,
+      string,
       { overdue: number; byDate: Record<string, number> }
     >();
 
-    for (const row of columns) {
-      map.set(row.stockItemId, computePrepRunningTotals(row, data.dates));
+    for (const column of columns) {
+      const source = column.kind === "box" ? column.box : column.row;
+      map.set(column.key, computePrepRunningTotals(source, data.dates));
     }
 
     return map;
   }, [columns, data.dates]);
 
-  const maxByItem = useMemo(() => {
-    const map = new Map<number, number>();
+  const maxByCol = useMemo(() => {
+    const map = new Map<string, number>();
 
-    for (const row of columns) {
-      let maxVal = row.overdue;
+    for (const column of columns) {
+      let maxVal = getColumnOverdue(column);
 
       for (const date of data.dates) {
         const value =
           mode === "running-total"
-            ? (runningTotalsByItem.get(row.stockItemId)?.byDate[date] ?? 0)
-            : (row.byDate[date] ?? 0);
+            ? (runningTotalsByCol.get(column.key)?.byDate[date] ?? 0)
+            : getColumnDayValue(column, date);
 
         if (value > maxVal) {
           maxVal = value;
         }
       }
 
-      map.set(row.stockItemId, maxVal);
+      map.set(column.key, maxVal);
     }
 
     return map;
-  }, [columns, data.dates, mode, runningTotalsByItem]);
+  }, [columns, data.dates, mode, runningTotalsByCol]);
 
-  if (demandRows.length === 0) {
+  const totalFilterSections =
+    activeGroups.length + (activeBoxes.length > 0 ? 1 : 0);
+
+  const hasBoxColumns = columns.some((column) => column.kind === "box");
+  const hasStockColumns = columns.some((column) => column.kind === "item");
+
+  if (demandRows.length === 0 && activeBoxes.length === 0) {
     return (
       <Card className="print:hidden">
         <CardContent className="py-10 text-center">
@@ -214,7 +324,7 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
         </p>
       </div>
 
-      {activeGroups.length > 1 ? (
+      {totalFilterSections > 1 || activeBoxes.length > 0 ? (
         <fieldset className="flex flex-wrap items-center gap-1.5 border-0 p-0">
           <legend className="sr-only">Filter by stock group</legend>
           <button
@@ -229,8 +339,25 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
               setSelectedGroup("all");
             }}
           >
-            All ({demandRows.length})
+            All ({demandRows.length + activeBoxes.length})
           </button>
+
+          {activeBoxes.length > 0 ? (
+            <button
+              type="button"
+              aria-pressed={effectiveGroup === "boxes"}
+              className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                effectiveGroup === "boxes"
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+              onClick={() => {
+                setSelectedGroup("boxes");
+              }}
+            >
+              Boxes ({activeBoxes.length})
+            </button>
+          ) : null}
 
           {activeGroups.map((group) => {
             const isSelected = effectiveGroup === group;
@@ -268,16 +395,56 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
               </th>
               {columnGroups.map((section) => (
                 <th
-                  key={section.group}
-                  colSpan={section.rows.length}
+                  key={section.key}
+                  colSpan={section.columns.length}
                   className="border-border bg-muted text-muted-foreground sticky top-0 z-20 h-8 border-r border-b px-2.5 py-1.5 text-center text-[11px] font-semibold tracking-wide whitespace-nowrap uppercase last:border-r-0"
                 >
-                  {STOCK_GROUP_LABELS[section.group]}
+                  {section.label}
                 </th>
               ))}
             </tr>
             <tr>
-              {columns.map((row) => {
+              {columns.map((column) => {
+                if (column.kind === "box") {
+                  const colAccessibleLabel = [
+                    column.box.name,
+                    column.box.isCustomBox ? "Custom box" : null,
+                    "(boxes)",
+                  ]
+                    .filter((part): part is string => part !== null)
+                    .join(" ");
+
+                  return (
+                    <th
+                      key={column.key}
+                      scope="col"
+                      aria-label={colAccessibleLabel}
+                      className="border-border bg-card text-foreground sticky top-8 z-20 min-w-[6.5rem] border-r border-b px-2.5 py-2 align-bottom font-medium last:border-r-0"
+                    >
+                      <div className="flex flex-col items-end gap-0.5 text-right">
+                        <span className="leading-tight font-semibold">
+                          {column.box.name}
+                        </span>
+                        <div className="flex items-center justify-end gap-1">
+                          {column.box.isCustomBox ? (
+                            <Badge
+                              variant="outline"
+                              className="h-4 px-1 text-[10px]"
+                            >
+                              Custom
+                            </Badge>
+                          ) : null}
+                          <span className="text-muted-foreground text-[11px] font-normal">
+                            (boxes)
+                          </span>
+                        </div>
+                      </div>
+                    </th>
+                  );
+                }
+
+                const { row } = column;
+
                 const colAccessibleLabel = [
                   row.name,
                   row.isEggless ? "Eggless" : null,
@@ -289,7 +456,7 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
 
                 return (
                   <th
-                    key={row.stockItemId}
+                    key={column.key}
                     scope="col"
                     aria-label={colAccessibleLabel}
                     className="border-border bg-card text-foreground sticky top-8 z-20 min-w-[6.5rem] border-r border-b px-2.5 py-2 align-bottom font-medium last:border-r-0"
@@ -337,12 +504,12 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
                   </button>
                 </th>
 
-                {columns.map((row) => {
-                  const value = row.overdue;
+                {columns.map((column) => {
+                  const value = getColumnOverdue(column);
 
                   return (
                     <td
-                      key={row.stockItemId}
+                      key={column.key}
                       className={`border-border border-r border-b px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums last:border-r-0 ${
                         value > 0
                           ? "bg-amber-50/70 dark:bg-amber-950/50"
@@ -354,14 +521,12 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
                           type="button"
                           className="cursor-pointer rounded px-1.5 py-0.5 font-semibold text-amber-900 underline decoration-amber-400 underline-offset-2 hover:bg-amber-100/80 dark:text-amber-200 dark:hover:bg-amber-900/50"
                           onClick={() => {
-                            onSelect({
-                              kind: "item",
-                              stockItemId: row.stockItemId,
-                              scope: { kind: "overdue" },
-                            });
+                            onSelect(
+                              buildColumnSelection(column, { kind: "overdue" })
+                            );
                           }}
                         >
-                          {formatQuantity(value, row.unit)}
+                          {formatMatrixValue(column, value)}
                         </button>
                       ) : (
                         <span className="text-muted-foreground">—</span>
@@ -389,20 +554,18 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
                   </button>
                 </th>
 
-                {columns.map((row) => {
+                {columns.map((column) => {
                   const value =
                     mode === "running-total"
-                      ? (runningTotalsByItem.get(row.stockItemId)?.byDate[
-                          date
-                        ] ?? 0)
-                      : (row.byDate[date] ?? 0);
+                      ? (runningTotalsByCol.get(column.key)?.byDate[date] ?? 0)
+                      : getColumnDayValue(column, date);
 
-                  const maxVal = maxByItem.get(row.stockItemId) ?? 0;
+                  const maxVal = maxByCol.get(column.key) ?? 0;
                   const heatClass = getHeatCellClass(value, maxVal);
 
                   return (
                     <td
-                      key={row.stockItemId}
+                      key={column.key}
                       className={`border-border border-r border-b px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums last:border-r-0 ${heatClass}`}
                     >
                       {value > 0 ? (
@@ -410,17 +573,17 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
                           type="button"
                           className="text-foreground cursor-pointer rounded px-1.5 py-0.5 font-semibold underline decoration-dotted underline-offset-2 hover:opacity-80"
                           onClick={() => {
-                            onSelect({
-                              kind: "item",
-                              stockItemId: row.stockItemId,
-                              scope:
+                            onSelect(
+                              buildColumnSelection(
+                                column,
                                 mode === "running-total"
                                   ? { kind: "upToDate", date }
-                                  : { kind: "date", date },
-                            });
+                                  : { kind: "date", date }
+                              )
+                            );
                           }}
                         >
-                          {formatQuantity(value, row.unit)}
+                          {formatMatrixValue(column, value)}
                         </button>
                       ) : (
                         <span className="text-muted-foreground">—</span>
@@ -441,30 +604,32 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
                 >
                   Total
                 </th>
-                {columns.map((row) => (
-                  <td
-                    key={row.stockItemId}
-                    className="border-border bg-muted/60 border-t-2 border-r border-b px-2.5 py-2 text-right font-mono font-semibold whitespace-nowrap tabular-nums last:border-r-0"
-                  >
-                    {row.needed > 0 ? (
-                      <button
-                        type="button"
-                        className="cursor-pointer rounded px-1.5 py-0.5 underline decoration-dotted underline-offset-2 hover:opacity-80"
-                        onClick={() => {
-                          onSelect({
-                            kind: "item",
-                            stockItemId: row.stockItemId,
-                            scope: { kind: "needed" },
-                          });
-                        }}
-                      >
-                        {formatQuantity(row.needed, row.unit)}
-                      </button>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </td>
-                ))}
+                {columns.map((column) => {
+                  const total = getColumnTotal(column);
+
+                  return (
+                    <td
+                      key={column.key}
+                      className="border-border bg-muted/60 border-t-2 border-r border-b px-2.5 py-2 text-right font-mono font-semibold whitespace-nowrap tabular-nums last:border-r-0"
+                    >
+                      {total > 0 ? (
+                        <button
+                          type="button"
+                          className="cursor-pointer rounded px-1.5 py-0.5 underline decoration-dotted underline-offset-2 hover:opacity-80"
+                          onClick={() => {
+                            onSelect(
+                              buildColumnSelection(column, { kind: "total" })
+                            );
+                          }}
+                        >
+                          {formatMatrixValue(column, total)}
+                        </button>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                  );
+                })}
               </tr>
             ) : null}
 
@@ -477,12 +642,26 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
               >
                 In stock
               </th>
-              {columns.map((row) => {
+              {columns.map((column) => {
+                if (column.kind === "box") {
+                  return (
+                    <td
+                      key={column.key}
+                      className={`border-border bg-muted/40 border-r border-b px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums last:border-r-0 ${
+                        mode === "running-total" ? "border-t-2" : ""
+                      }`}
+                    >
+                      <span className="text-muted-foreground">—</span>
+                    </td>
+                  );
+                }
+
+                const { row } = column;
                 const isNegative = row.inStock < 0;
 
                 return (
                   <td
-                    key={row.stockItemId}
+                    key={column.key}
                     className={`border-border bg-muted/40 border-r border-b px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums last:border-r-0 ${
                       mode === "running-total" ? "border-t-2" : ""
                     }`}
@@ -506,34 +685,79 @@ export const PrepByDayView = ({ data, onSelect }: PrepByDayViewProps) => {
               })}
             </tr>
 
-            <tr>
-              <th
-                scope="row"
-                className="border-border bg-muted text-foreground sticky left-0 z-10 border-r px-3 py-2 font-semibold whitespace-nowrap"
-              >
-                To make
-              </th>
-              {columns.map((row) => {
-                const needsWork = row.toMake > 0;
+            {hasStockColumns ? (
+              <tr>
+                <th
+                  scope="row"
+                  className={`border-border bg-muted text-foreground sticky left-0 z-10 border-r px-3 py-2 font-semibold whitespace-nowrap ${
+                    hasBoxColumns ? "border-b" : ""
+                  }`}
+                >
+                  To make
+                </th>
+                {columns.map((column) => {
+                  if (column.kind === "box") {
+                    return (
+                      <td
+                        key={column.key}
+                        className={`border-border bg-muted/40 border-r px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums last:border-r-0 ${
+                          hasBoxColumns ? "border-b" : ""
+                        }`}
+                      >
+                        <span className="text-muted-foreground">—</span>
+                      </td>
+                    );
+                  }
 
-                return (
+                  const { row } = column;
+                  const needsWork = row.toMake > 0;
+
+                  return (
+                    <td
+                      key={column.key}
+                      className={`border-border bg-muted/40 border-r px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums last:border-r-0 ${
+                        hasBoxColumns ? "border-b" : ""
+                      }`}
+                    >
+                      {needsWork ? (
+                        <span className="bg-primary/12 text-primary inline-block rounded px-1.5 py-0.5 font-bold">
+                          {formatQuantity(row.toMake, row.unit)}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          {formatQuantity(0, row.unit)}
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ) : null}
+
+            {hasBoxColumns ? (
+              <tr>
+                <th
+                  scope="row"
+                  className="border-border bg-muted text-muted-foreground sticky left-0 z-10 border-r px-3 py-2 font-medium whitespace-nowrap"
+                >
+                  Season total
+                </th>
+                {columns.map((column) => (
                   <td
-                    key={row.stockItemId}
+                    key={column.key}
                     className="border-border bg-muted/40 border-r px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums last:border-r-0"
                   >
-                    {needsWork ? (
-                      <span className="bg-primary/12 text-primary inline-block rounded px-1.5 py-0.5 font-bold">
-                        {formatQuantity(row.toMake, row.unit)}
+                    {column.kind === "box" ? (
+                      <span className="text-foreground font-semibold">
+                        {column.box.seasonTotal}
                       </span>
                     ) : (
-                      <span className="text-muted-foreground">
-                        {formatQuantity(0, row.unit)}
-                      </span>
+                      <span className="text-muted-foreground">—</span>
                     )}
                   </td>
-                );
-              })}
-            </tr>
+                ))}
+              </tr>
+            ) : null}
           </tfoot>
         </table>
       </div>

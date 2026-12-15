@@ -124,6 +124,7 @@ interface ParsedOrderListFilters {
   derivedStatus: DerivedOrderStatus | undefined;
   paymentStatus: PaymentStatus | undefined;
   egglessOnly: boolean;
+  boxesOnly: boolean;
   search: string;
 }
 
@@ -274,6 +275,7 @@ const parseOrderListFilters = (query: {
   paymentStatus?: string;
   fulfilment?: string;
   egglessOnly?: string;
+  boxesOnly?: string;
   search?: string;
 }):
   | { ok: true; filters: ParsedOrderListFilters }
@@ -328,6 +330,7 @@ const parseOrderListFilters = (query: {
   }
 
   const egglessParam = query.egglessOnly?.trim() ?? "";
+  const boxesParam = query.boxesOnly?.trim() ?? "";
 
   return {
     ok: true,
@@ -336,6 +339,7 @@ const parseOrderListFilters = (query: {
       derivedStatus: statusParsed.derivedStatus,
       paymentStatus: paymentParsed.paymentStatus,
       egglessOnly: egglessParam === "true" || egglessParam === "1",
+      boxesOnly: boxesParam === "true" || boxesParam === "1",
       search: query.search?.trim() ?? "",
     },
   };
@@ -821,6 +825,7 @@ export const createOrderRoutes = (getDb: () => Db) =>
         paymentStatus: c.req.query("paymentStatus"),
         fulfilment: c.req.query("fulfilment"),
         egglessOnly: c.req.query("egglessOnly"),
+        boxesOnly: c.req.query("boxesOnly"),
         search: c.req.query("search"),
       });
 
@@ -828,8 +833,14 @@ export const createOrderRoutes = (getDb: () => Db) =>
         return c.json({ error: parsed.error }, 400);
       }
 
-      const { conditions, derivedStatus, paymentStatus, egglessOnly, search } =
-        parsed.filters;
+      const {
+        conditions,
+        derivedStatus,
+        paymentStatus,
+        egglessOnly,
+        boxesOnly,
+        search,
+      } = parsed.filters;
 
       const baseQuery = db.select().from(orders);
 
@@ -855,6 +866,12 @@ export const createOrderRoutes = (getDb: () => Db) =>
 
       if (egglessOnly) {
         hydrated = hydrated.filter((order) => order.hasEggless);
+      }
+
+      if (boxesOnly) {
+        hydrated = hydrated.filter((order) =>
+          order.lines.some((line) => line.isBox || line.isCustomBox)
+        );
       }
 
       if (search.length > 0) {

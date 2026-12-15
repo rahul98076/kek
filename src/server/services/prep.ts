@@ -1,8 +1,22 @@
-import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
 
-import { todayInKolkata } from "../../shared/order-logic";
-import { computeDefaultPrepRange, computePrepTable } from "../../shared/prep";
-import type { PrepOrderLineInput, PrepRange, PrepRow } from "../../shared/prep";
+import {
+  classifyLineEgglessMode,
+  todayInKolkata,
+} from "../../shared/order-logic";
+import {
+  computeDefaultPrepRange,
+  computePrepBoxes,
+  computePrepTable,
+} from "../../shared/prep";
+import type {
+  PrepBoxLineInput,
+  PrepBoxRow,
+  PrepBoxSummary,
+  PrepOrderLineInput,
+  PrepRange,
+  PrepRow,
+} from "../../shared/prep";
 import type { Db } from "../db/client";
 import {
   customers,
@@ -31,6 +45,8 @@ export interface PrepSummaryData {
   dates: string[];
   hasOverdue: boolean;
   rows: PrepRow[];
+  boxes: PrepBoxRow[];
+  boxSummary: PrepBoxSummary;
 }
 
 export type PrepSummaryResult =
@@ -41,6 +57,163 @@ export interface PrepSummaryOptions {
   from?: string;
   to?: string;
 }
+
+type ReadTx = Pick<Db, "select">;
+
+const loadPrepBoxLines = (
+  tx: ReadTx,
+  input: {
+    activeSeasonId: number | null;
+    range: PrepRange;
+    stockItemIsEgglessById: ReadonlyMap<number, boolean>;
+    stockIdsWithCounterpart: ReadonlySet<number>;
+  }
+): PrepBoxLineInput[] => {
+  const {
+    activeSeasonId,
+    range,
+    stockItemIsEgglessById,
+    stockIdsWithCounterpart,
+  } = input;
+
+  const boxScopeCondition =
+    activeSeasonId === null
+      ? ne(orders.status, "cancelled")
+      : or(
+          and(
+            eq(orders.seasonId, activeSeasonId),
+            ne(orders.status, "cancelled")
+          ),
+          and(
+            eq(orders.status, "open"),
+            lte(orders.dueOn, range.to),
+            isNull(orderLines.packedAt)
+          )
+        );
+
+  const boxComponentRows = tx
+    .select({
+      lineId: orderLines.id,
+      variantId: orderLines.variantId,
+      nameSnapshot: orderLines.nameSnapshot,
+      isEggless: orderLines.isEggless,
+      isCustomBox: orderLines.isCustomBox,
+      packedAt: orderLines.packedAt,
+      quantity: orderLines.quantity,
+      productCategory: products.category,
+      orderId: orders.id,
+      orderNo: orders.orderNo,
+      seasonId: orders.seasonId,
+      customerName: customers.name,
+      orderStatus: orders.status,
+      dueOn: orders.dueOn,
+      stockItemId: orderLineComponents.stockItemId,
+    })
+    .from(orderLines)
+    .innerJoin(orders, eq(orderLines.orderId, orders.id))
+    .innerJoin(customers, eq(orders.customerId, customers.id))
+    .leftJoin(variants, eq(orderLines.variantId, variants.id))
+    .leftJoin(products, eq(variants.productId, products.id))
+    .leftJoin(
+      orderLineComponents,
+      eq(orderLineComponents.orderLineId, orderLines.id)
+    )
+    .where(boxScopeCondition)
+    .orderBy(asc(orderLines.sortOrder), asc(orderLines.id))
+    .all();
+
+  const boxLinesById = new Map<
+    number,
+    {
+      lineId: number;
+      variantId: number | null;
+      nameSnapshot: string;
+      isEggless: boolean;
+      isCustomBox: boolean;
+      isPacked: boolean;
+      quantity: number;
+      productCategory: (typeof boxComponentRows)[number]["productCategory"];
+      orderId: number;
+      orderNo: string;
+      seasonId: number;
+      customerName: string;
+      orderStatus: (typeof boxComponentRows)[number]["orderStatus"];
+      dueOn: string;
+      componentStockItemIds: number[];
+    }
+  >();
+
+  for (const row of boxComponentRows) {
+    let entry = boxLinesById.get(row.lineId);
+
+    if (entry === undefined) {
+      entry = {
+        lineId: row.lineId,
+        variantId: row.variantId,
+        nameSnapshot: row.nameSnapshot,
+        isEggless: row.isEggless,
+        isCustomBox: row.isCustomBox,
+        isPacked: row.packedAt !== null,
+        quantity: row.quantity,
+        productCategory: row.productCategory,
+        orderId: row.orderId,
+        orderNo: row.orderNo,
+        seasonId: row.seasonId,
+        customerName: row.customerName,
+        orderStatus: row.orderStatus,
+        dueOn: row.dueOn,
+        componentStockItemIds: [],
+      };
+      boxLinesById.set(row.lineId, entry);
+    }
+
+    if (row.stockItemId !== null) {
+      entry.componentStockItemIds.push(row.stockItemId);
+    }
+  }
+
+  const boxLines: PrepBoxLineInput[] = [];
+
+  for (const entry of boxLinesById.values()) {
+    const isBox =
+      entry.isCustomBox ||
+      entry.productCategory === "box" ||
+      entry.componentStockItemIds.length > 1;
+
+    if (!isBox) {
+      continue;
+    }
+
+    const egglessMode = classifyLineEgglessMode({
+      isEggless: entry.isEggless,
+      components: entry.componentStockItemIds.map((stockItemId) => ({
+        stockItemIsEggless: stockItemIsEgglessById.get(stockItemId) === true,
+        stockItemHasEgglessCounterpart:
+          stockIdsWithCounterpart.has(stockItemId),
+      })),
+    });
+
+    boxLines.push({
+      lineId: entry.lineId,
+      variantId: entry.variantId,
+      nameSnapshot: entry.nameSnapshot,
+      isCustomBox: entry.isCustomBox,
+      isBox: true,
+      orderId: entry.orderId,
+      orderNo: entry.orderNo,
+      customerName: entry.customerName,
+      orderStatus: entry.orderStatus,
+      dueOn: entry.dueOn,
+      isPacked: entry.isPacked,
+      quantity: entry.quantity,
+      egglessMode,
+      inSeasonScope:
+        activeSeasonId === null || entry.seasonId === activeSeasonId,
+    });
+  }
+
+  return boxLines;
+};
 
 export const getPrepSummary = (
   db: Db,
@@ -107,10 +280,23 @@ export const getPrepSummary = (
           isEggless: stockItems.isEggless,
           isActive: stockItems.isActive,
           sortOrder: stockItems.sortOrder,
+          egglessCounterpartId: stockItems.egglessCounterpartId,
         })
         .from(stockItems)
         .orderBy(asc(stockItems.sortOrder), asc(stockItems.id))
         .all();
+
+      const stockItemIsEgglessById = new Map<number, boolean>();
+      const stockIdsWithCounterpart = new Set<number>();
+
+      for (const item of itemRows) {
+        stockItemIsEgglessById.set(item.id, item.isEggless);
+
+        if (item.egglessCounterpartId !== null) {
+          stockIdsWithCounterpart.add(item.id);
+          stockIdsWithCounterpart.add(item.egglessCounterpartId);
+        }
+      }
 
       const onHandByStockItemId = getStockOnHandMap(tx);
 
@@ -219,6 +405,22 @@ export const getPrepSummary = (
         range,
       });
 
+      const boxLines = loadPrepBoxLines(tx, {
+        activeSeasonId: activeSeason?.id ?? null,
+        range,
+        stockItemIsEgglessById,
+        stockIdsWithCounterpart,
+      });
+
+      const boxResult = computePrepBoxes({
+        lines: boxLines,
+        range,
+      });
+
+      const mergedDates = [
+        ...new Set([...table.dates, ...boxResult.dates]),
+      ].toSorted();
+
       return {
         ok: true,
         data: {
@@ -226,9 +428,11 @@ export const getPrepSummary = (
           defaultRange,
           today,
           activeSeason,
-          dates: table.dates,
-          hasOverdue: table.hasOverdue,
+          dates: mergedDates,
+          hasOverdue: table.hasOverdue || boxResult.hasOverdue,
           rows: table.rows,
+          boxes: boxResult.boxes,
+          boxSummary: boxResult.boxSummary,
         },
       };
     },

@@ -2,13 +2,14 @@ import { PAYMENT_METHODS } from "./domain";
 import type {
   DeliveryFeeMode,
   DerivedOrderStatus,
+  EgglessMode,
   FulfilmentType,
   OrderStatus,
   PaymentMethod,
 } from "./domain";
 import { computeOrderMoney } from "./money";
 import type { OrderMoneySummary } from "./money";
-import { deriveOrderStatus } from "./order-logic";
+import { classifyLineEgglessMode, deriveOrderStatus } from "./order-logic";
 import type { WhatsAppOrderComponent, WhatsAppOrderLine } from "./whatsapp";
 
 export interface ReportOrderComponentInput extends WhatsAppOrderComponent {
@@ -67,7 +68,7 @@ export interface ReportStatusCounts {
   cancelled: number;
 }
 
-export type ReportEgglessMode = "regular" | "eggless" | "mixed";
+export type ReportEgglessMode = EgglessMode;
 
 export interface ReportItemRow {
   key: string;
@@ -157,30 +158,6 @@ const compareItemRows = (a: ReportItemRow, b: ReportItemRow): number => {
   }
 
   return a.name.localeCompare(b.name);
-};
-
-const classifyLineEgglessMode = (
-  line: ReportOrderLineInput
-): ReportEgglessMode => {
-  const hasEgglessComponent = line.components.some(
-    (component) => component.stockItemIsEggless === true
-  );
-
-  const hasRegularEggComponent = line.components.some(
-    (component) =>
-      component.stockItemIsEggless !== true &&
-      component.stockItemHasEgglessCounterpart === true
-  );
-
-  if (hasRegularEggComponent && (hasEgglessComponent || line.isEggless)) {
-    return "mixed";
-  }
-
-  if (line.isEggless || hasEgglessComponent) {
-    return "eggless";
-  }
-
-  return "regular";
 };
 
 /**

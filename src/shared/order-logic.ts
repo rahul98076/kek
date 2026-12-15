@@ -1,4 +1,4 @@
-import type { DerivedOrderStatus, OrderStatus } from "./domain";
+import type { DerivedOrderStatus, EgglessMode, OrderStatus } from "./domain";
 
 const NON_DIGITS_RE = /\D/gu;
 const PHONE_QUERY_RE = /^[\d\s+\-().]+$/u;
@@ -301,4 +301,42 @@ export const findRepeatedOrderLines = (
       count: group.count,
     };
   });
+};
+
+export interface EgglessModeComponentInput {
+  stockItemIsEggless?: boolean;
+  stockItemHasEgglessCounterpart?: boolean;
+}
+
+export interface EgglessModeLineInput {
+  isEggless: boolean;
+  components: readonly EgglessModeComponentInput[];
+}
+
+/**
+ * Classifies an order line as `"regular"`, `"eggless"`, or `"mixed"` using
+ * both the line flag and component eggless counterpart metadata.
+ */
+export const classifyLineEgglessMode = (
+  line: EgglessModeLineInput
+): EgglessMode => {
+  const hasEgglessComponent = line.components.some(
+    (component) => component.stockItemIsEggless === true
+  );
+
+  const hasRegularEggComponent = line.components.some(
+    (component) =>
+      component.stockItemIsEggless !== true &&
+      component.stockItemHasEgglessCounterpart === true
+  );
+
+  if (hasRegularEggComponent && (hasEgglessComponent || line.isEggless)) {
+    return "mixed";
+  }
+
+  if (line.isEggless || hasEgglessComponent) {
+    return "eggless";
+  }
+
+  return "regular";
 };

@@ -70,3 +70,5 @@ export const MOVEMENT_REASONS = [
 ] as const;
 
 export type MovementReason = (typeof MOVEMENT_REASONS)[number];
+
+export type EgglessMode = "regular" | "eggless" | "mixed";

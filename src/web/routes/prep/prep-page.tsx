@@ -17,11 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, prepQueryKeys, readApiError } from "@/lib/api";
-import type {
-  PrepContributorData,
-  PrepRowData,
-  PrepSummaryResponse,
-} from "@/lib/api";
+import type { PrepRowData, PrepSummaryResponse } from "@/lib/api";
 import { formatCompactDate, formatQuantity } from "@/lib/format";
 import { STOCK_GROUP_LABELS } from "@/lib/labels";
 import { useBusinessSettings } from "@/lib/use-business-settings";
@@ -36,6 +32,7 @@ import {
   collectDayOverviewOrders,
   computePrepRunningTotals,
 } from "../../../shared/prep";
+import { PrepBoxesCard } from "./prep-boxes-card";
 import { PrepByDayView } from "./prep-by-day-view";
 import type { PrepByDayCellSelection } from "./prep-by-day-view";
 import { PrepDrilldownDialog } from "./prep-drilldown-dialog";
@@ -107,6 +104,18 @@ interface PrepItemDrilldownSelection {
   scope: ItemDrilldownScope;
 }
 
+type BoxDrilldownScope =
+  | { kind: "overdue" }
+  | { kind: "toPack" }
+  | { kind: "date"; date: string }
+  | { kind: "upToDate"; date: string };
+
+interface PrepBoxDrilldownSelection {
+  kind: "box";
+  boxKey: string;
+  scope: BoxDrilldownScope;
+}
+
 interface PrepDayDrilldownSelection {
   kind: "day";
   scope: { kind: "overdue" } | { kind: "date"; date: string };
@@ -114,6 +123,7 @@ interface PrepDayDrilldownSelection {
 
 type PrepDrilldownSelection =
   | PrepItemDrilldownSelection
+  | PrepBoxDrilldownSelection
   | PrepDayDrilldownSelection;
 
 interface GroupedRows {
@@ -121,11 +131,14 @@ interface GroupedRows {
   rows: PrepRowData[];
 }
 
-const collectAllContributors = (
-  row: PrepRowData,
+const collectAllContributors = <TContributor,>(
+  row: {
+    overdueContributors: readonly TContributor[];
+    contributorsByDate: Readonly<Record<string, readonly TContributor[]>>;
+  },
   dates: readonly string[]
-): PrepContributorData[] => {
-  const combined: PrepContributorData[] = [...row.overdueContributors];
+): TContributor[] => {
+  const combined: TContributor[] = [...row.overdueContributors];
 
   for (const date of dates) {
     const entries = row.contributorsByDate[date];
@@ -138,6 +151,78 @@ const collectAllContributors = (
   return combined;
 };
 
+const resolveBoxDrilldownTarget = (
+  data: PrepSummaryResponse,
+  selection: PrepBoxDrilldownSelection
+): PrepDrilldownTarget | null => {
+  const box = data.boxes.find((item) => item.key === selection.boxKey);
+
+  if (box === undefined) {
+    return null;
+  }
+
+  if (selection.scope.kind === "overdue") {
+    if (box.overdue <= 0) {
+      return null;
+    }
+
+    return {
+      kind: "box",
+      box,
+      title: "Overdue",
+      total: box.overdue,
+      contributors: box.overdueContributors,
+    };
+  }
+
+  if (selection.scope.kind === "toPack") {
+    if (box.toPack <= 0) {
+      return null;
+    }
+
+    return {
+      kind: "box",
+      box,
+      title: "To pack",
+      total: box.toPack,
+      contributors: collectAllContributors(box, data.dates),
+    };
+  }
+
+  if (selection.scope.kind === "upToDate") {
+    const { date } = selection.scope;
+    const running = computePrepRunningTotals(box, data.dates);
+    const amount = running.byDate[date] ?? 0;
+
+    if (amount <= 0) {
+      return null;
+    }
+
+    return {
+      kind: "box",
+      box,
+      title: `Needed by ${formatCompactDate(date)}`,
+      total: amount,
+      contributors: collectContributorsUpToDate(box, data.dates, date),
+    };
+  }
+
+  const { date } = selection.scope;
+  const amount = box.byDate[date] ?? 0;
+
+  if (amount <= 0) {
+    return null;
+  }
+
+  return {
+    kind: "box",
+    box,
+    title: `Due ${formatCompactDate(date)}`,
+    total: amount,
+    contributors: box.contributorsByDate[date] ?? [],
+  };
+};
+
 const resolveDrilldownTarget = (
   data: PrepSummaryResponse | undefined,
   selection: PrepDrilldownSelection | null
@@ -147,7 +232,11 @@ const resolveDrilldownTarget = (
   }
 
   if (selection.kind === "day") {
-    const orders = collectDayOverviewOrders(data.rows, selection.scope);
+    const orders = collectDayOverviewOrders(
+      data.rows,
+      selection.scope,
+      data.boxes
+    );
 
     if (orders.length === 0) {
       return null;
@@ -161,6 +250,10 @@ const resolveDrilldownTarget = (
           : `Orders due ${formatCompactDate(selection.scope.date)}`,
       orders,
     };
+  }
+
+  if (selection.kind === "box") {
+    return resolveBoxDrilldownTarget(data, selection);
   }
 
   const row = data.rows.find(
@@ -998,28 +1091,40 @@ const PrepBody = ({
 
   if (groupedRows.length === 0) {
     return (
-      <Card>
-        <CardContent className="space-y-3 py-10 text-center">
-          <p className="text-muted-foreground text-sm">
-            Nothing is needed in this date range.
-          </p>
-          {!showNoDemand && data.rows.length > 0 ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onShowAllItems}
-            >
-              Show all stock items ({data.rows.length})
-            </Button>
-          ) : null}
-        </CardContent>
-      </Card>
+      <>
+        <PrepBoxesCard
+          boxes={data.boxes}
+          boxSummary={data.boxSummary}
+          onOpenDrilldown={onOpenDrilldown}
+        />
+        <Card>
+          <CardContent className="space-y-3 py-10 text-center">
+            <p className="text-muted-foreground text-sm">
+              Nothing is needed in this date range.
+            </p>
+            {!showNoDemand && data.rows.length > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onShowAllItems}
+              >
+                Show all stock items ({data.rows.length})
+              </Button>
+            ) : null}
+          </CardContent>
+        </Card>
+      </>
     );
   }
 
   return (
     <>
+      <PrepBoxesCard
+        boxes={data.boxes}
+        boxSummary={data.boxSummary}
+        onOpenDrilldown={onOpenDrilldown}
+      />
       <DesktopPrepTable
         groups={groupedRows}
         dates={data.dates}

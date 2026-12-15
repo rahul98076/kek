@@ -2,6 +2,13 @@
 
 Plain-English notes for every update to kek, newest first.
 
+## 2026.12.15 — Box counts on Prep and Boxes filter on Orders
+
+- **Prep** now shows a **Boxes to pack** summary for Assorted and Custom boxes, with Regular and Eggless counts plus the full season total for ordering empty boxes.
+- Tap any box count to see every order that needs that box.
+- **Prep → By day** includes a **Boxes** filter and columns showing how many boxes go out each day or as a running total.
+- **Orders** has a **Boxes only** filter beside **Eggless only** to list orders with Assorted or Custom boxes.
+
 ## 2026.12.12-2 — Stock history, Batches tab, and What's new
 
 - Tap any item on **Inventory** to see when stock was added, packed, or adjusted, with a running balance.

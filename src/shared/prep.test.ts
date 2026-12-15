@@ -4,11 +4,16 @@ import {
   collectContributorsUpToDate,
   collectDayOverviewOrders,
   computeDefaultPrepRange,
+  computePrepBoxes,
   computePrepRunningTotals,
   computePrepTable,
   summarizeContributorSources,
 } from "./prep";
-import type { PrepOrderLineInput, PrepStockItemInput } from "./prep";
+import type {
+  PrepBoxLineInput,
+  PrepOrderLineInput,
+  PrepStockItemInput,
+} from "./prep";
 
 const STOCK_ITEMS: PrepStockItemInput[] = [
   {
@@ -823,6 +828,400 @@ describe("computePrepTable", () => {
     ).toEqual([
       { name: "Marzipan", quantity: 100 },
       { name: "Nevries", quantity: 4 },
+    ]);
+  });
+});
+
+describe("computePrepBoxes", () => {
+  it("groups assorted box sizes combining regular, eggless, and mixed, and tracks distinct orders", () => {
+    const lines: PrepBoxLineInput[] = [
+      // Order 101: 2 regular Small + 1 eggless Small + 1 regular Large
+      {
+        lineId: 1,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 101,
+        orderNo: "XMAS26-001",
+        customerName: "Asha",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        quantity: 2,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+      {
+        lineId: 2,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box (Eggless) Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 101,
+        orderNo: "XMAS26-001",
+        customerName: "Asha",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        quantity: 1,
+        egglessMode: "eggless",
+        inSeasonScope: true,
+      },
+      {
+        lineId: 3,
+        variantId: 11,
+        nameSnapshot: "Assorted Sweets Box Large (approx. 1 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 101,
+        orderNo: "XMAS26-001",
+        customerName: "Asha",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        quantity: 1,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+      // Order 102: 1 mixed Small (overdue)
+      {
+        lineId: 4,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 102,
+        orderNo: "XMAS26-002",
+        customerName: "Bina",
+        orderStatus: "open",
+        dueOn: "2026-12-16",
+        isPacked: false,
+        quantity: 1,
+        egglessMode: "mixed",
+        inSeasonScope: true,
+      },
+      // Order 103: non-box Brownies line (must be ignored)
+      {
+        lineId: 5,
+        variantId: 20,
+        nameSnapshot: "Brownies 6 pc box",
+        isCustomBox: false,
+        isBox: false,
+        orderId: 103,
+        orderNo: "XMAS26-003",
+        customerName: "Cora",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        quantity: 3,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+    ];
+
+    const result = computePrepBoxes({
+      lines,
+      range: { from: "2026-12-18", to: "2026-12-25" },
+    });
+
+    expect(result.hasOverdue).toBe(true);
+    expect(result.dates).toEqual(["2026-12-20"]);
+    expect(result.boxSummary).toEqual({
+      totalOrdersToPack: 2,
+      totalBoxesToPack: 5,
+      totalSeasonOrders: 2,
+      totalSeasonBoxes: 5,
+    });
+
+    expect(result.boxes).toHaveLength(2);
+    const [large, small] = result.boxes;
+
+    expect(large?.name).toBe("Assorted Sweets Box Large (approx. 1 kg)");
+    expect(large?.toPack).toBe(1);
+    expect(large?.regularToPack).toBe(1);
+    expect(large?.egglessToPack).toBe(0);
+    expect(large?.mixedToPack).toBe(0);
+    expect(large?.orderCount).toBe(1);
+
+    expect(small?.name).toBe("Assorted Sweets Box Small (approx. 1/2 kg)");
+    expect(small?.overdue).toBe(1);
+    expect(small?.byDate).toEqual({ "2026-12-20": 3 });
+    expect(small?.toPack).toBe(4);
+    expect(small?.regularToPack).toBe(2);
+    expect(small?.egglessToPack).toBe(1);
+    expect(small?.mixedToPack).toBe(1);
+    expect(small?.orderCount).toBe(2);
+    expect(small?.contributorsByDate["2026-12-20"]).toEqual([
+      {
+        orderId: 101,
+        orderNo: "XMAS26-001",
+        customerName: "Asha",
+        dueOn: "2026-12-20",
+        quantity: 3,
+        regularQuantity: 2,
+        egglessQuantity: 1,
+        mixedQuantity: 0,
+      },
+    ]);
+    expect(small?.overdueContributors).toEqual([
+      {
+        orderId: 102,
+        orderNo: "XMAS26-002",
+        customerName: "Bina",
+        dueOn: "2026-12-16",
+        quantity: 1,
+        regularQuantity: 0,
+        egglessQuantity: 0,
+        mixedQuantity: 1,
+      },
+    ]);
+  });
+
+  it("tracks seasonTotal vs toPack across packed, completed, future, and cancelled orders, and groups custom boxes", () => {
+    const lines: PrepBoxLineInput[] = [
+      // Open unpacked in range
+      {
+        lineId: 10,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 201,
+        orderNo: "XMAS26-201",
+        customerName: "Dev",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        quantity: 2,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+      // Packed on an open order (counts in seasonTotal & seasonPackedOrCompleted, not toPack)
+      {
+        lineId: 11,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 202,
+        orderNo: "XMAS26-202",
+        customerName: "Eve",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: true,
+        quantity: 1,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+      // Completed order (counts in seasonTotal & seasonPackedOrCompleted, not toPack)
+      {
+        lineId: 12,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 203,
+        orderNo: "XMAS26-203",
+        customerName: "Fay",
+        orderStatus: "completed",
+        dueOn: "2026-12-19",
+        isPacked: true,
+        quantity: 3,
+        egglessMode: "eggless",
+        inSeasonScope: true,
+      },
+      // Cancelled order (excluded from everything)
+      {
+        lineId: 13,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 204,
+        orderNo: "XMAS26-204",
+        customerName: "Gita",
+        orderStatus: "cancelled",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        quantity: 5,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+      // Custom box with blank name falls back to "Custom Box"
+      {
+        lineId: 14,
+        variantId: null,
+        nameSnapshot: "   ",
+        isCustomBox: true,
+        isBox: true,
+        orderId: 205,
+        orderNo: "XMAS26-205",
+        customerName: "Hari",
+        orderStatus: "open",
+        dueOn: "2026-12-22",
+        isPacked: false,
+        quantity: 2,
+        egglessMode: "eggless",
+        inSeasonScope: true,
+      },
+      // Completed-only custom box still appears in season context with toPack: 0
+      {
+        lineId: 15,
+        variantId: null,
+        nameSnapshot: "Corporate Hamper",
+        isCustomBox: true,
+        isBox: true,
+        orderId: 206,
+        orderNo: "XMAS26-206",
+        customerName: "Isha",
+        orderStatus: "completed",
+        dueOn: "2026-12-18",
+        isPacked: true,
+        quantity: 4,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+    ];
+
+    const result = computePrepBoxes({
+      lines,
+      range: { from: "2026-12-18", to: "2026-12-25" },
+    });
+
+    expect(result.boxSummary).toEqual({
+      totalOrdersToPack: 2,
+      totalBoxesToPack: 4,
+      totalSeasonOrders: 5,
+      totalSeasonBoxes: 12,
+    });
+
+    const small = result.boxes.find(
+      (box) => box.name === "Assorted Sweets Box Small (approx. 1/2 kg)"
+    );
+
+    expect(small?.toPack).toBe(2);
+    expect(small?.seasonTotal).toBe(6);
+    expect(small?.seasonOrderCount).toBe(3);
+    expect(small?.seasonPackedOrCompleted).toBe(4);
+    expect(small?.isCustomBox).toBe(false);
+
+    const customBlank = result.boxes.find((box) => box.name === "Custom Box");
+    expect(customBlank?.isCustomBox).toBe(true);
+    expect(customBlank?.toPack).toBe(2);
+    expect(customBlank?.egglessToPack).toBe(2);
+
+    const corporate = result.boxes.find(
+      (box) => box.name === "Corporate Hamper"
+    );
+
+    expect(corporate?.isCustomBox).toBe(true);
+    expect(corporate?.toPack).toBe(0);
+    expect(corporate?.seasonTotal).toBe(4);
+    expect(corporate?.seasonPackedOrCompleted).toBe(4);
+  });
+
+  it("supports running totals, contributors up to date, and day overview boxes", () => {
+    const lines: PrepBoxLineInput[] = [
+      {
+        lineId: 30,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 301,
+        orderNo: "XMAS26-301",
+        customerName: "Jaya",
+        orderStatus: "open",
+        dueOn: "2026-12-15",
+        isPacked: false,
+        quantity: 1,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+      {
+        lineId: 31,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 302,
+        orderNo: "XMAS26-302",
+        customerName: "Kiran",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        quantity: 2,
+        egglessMode: "eggless",
+        inSeasonScope: true,
+      },
+      {
+        lineId: 32,
+        variantId: 10,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        isCustomBox: false,
+        isBox: true,
+        orderId: 303,
+        orderNo: "XMAS26-303",
+        customerName: "Lata",
+        orderStatus: "open",
+        dueOn: "2026-12-22",
+        isPacked: false,
+        quantity: 3,
+        egglessMode: "regular",
+        inSeasonScope: true,
+      },
+    ];
+
+    const result = computePrepBoxes({
+      lines,
+      range: { from: "2026-12-18", to: "2026-12-25" },
+    });
+
+    const [small] = result.boxes;
+    expect(small).toBeDefined();
+
+    if (small === undefined) {
+      return;
+    }
+
+    expect(computePrepRunningTotals(small, result.dates)).toEqual({
+      overdue: 1,
+      byDate: {
+        "2026-12-20": 3,
+        "2026-12-22": 6,
+      },
+    });
+
+    const upTo20 = collectContributorsUpToDate(
+      small,
+      result.dates,
+      "2026-12-20"
+    );
+
+    expect(upTo20.map((entry) => entry.orderNo)).toEqual([
+      "XMAS26-301",
+      "XMAS26-302",
+    ]);
+
+    const dec20Orders = collectDayOverviewOrders(
+      [],
+      { kind: "date", date: "2026-12-20" },
+      result.boxes
+    );
+
+    expect(dec20Orders).toHaveLength(1);
+    expect(dec20Orders[0]?.orderNo).toBe("XMAS26-302");
+    expect(dec20Orders[0]?.boxes).toEqual([
+      {
+        key: small.key,
+        name: small.name,
+        isCustomBox: false,
+        quantity: 2,
+        regularQuantity: 0,
+        egglessQuantity: 2,
+        mixedQuantity: 0,
+      },
     ]);
   });
 });

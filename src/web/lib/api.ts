@@ -148,6 +148,13 @@ export type PrepRowData = PrepResponse["rows"][number];
 
 export type PrepContributorData = PrepRowData["overdueContributors"][number];
 
+export type PrepBoxRowData = PrepResponse["boxes"][number];
+
+export type PrepBoxContributorData =
+  PrepBoxRowData["overdueContributors"][number];
+
+export type PrepBoxSummaryData = PrepResponse["boxSummary"];
+
 export type ReportsSummaryResponse = ReportsResponse;
 
 export type ReportItemRowData = ReportsResponse["byItem"][number];
@@ -187,6 +194,7 @@ export interface OrderListFilters {
   paymentStatus: string;
   fulfilment: string;
   egglessOnly: boolean;
+  boxesOnly: boolean;
   search: string;
 }
 

@@ -1,10 +1,12 @@
 import { STOCK_GROUPS } from "./domain";
-import type { OrderStatus, StockGroup, StockUnit } from "./domain";
+import type { EgglessMode, OrderStatus, StockGroup, StockUnit } from "./domain";
 import { addDaysIso } from "./order-logic";
 import { computeLineStockNeeds } from "./stock-logic";
 import type { StockComponentQuantity } from "./stock-logic";
 
 const DEFAULT_FALLBACK_DAYS = 14;
+const MENU_BOX_EGGLESS_RE = /\s*\(eggless\)/giu;
+const MULTI_SPACE_RE = /\s+/gu;
 
 const GROUP_ORDER = new Map<StockGroup, number>(
   STOCK_GROUPS.map((group, index) => [group, index])
@@ -79,12 +81,83 @@ export interface PrepDayOverviewItem {
   lines: PrepContributorLine[];
 }
 
+export interface PrepDayOverviewBox {
+  key: string;
+  name: string;
+  isCustomBox: boolean;
+  quantity: number;
+  regularQuantity: number;
+  egglessQuantity: number;
+  mixedQuantity: number;
+}
+
 export interface PrepDayOverviewOrder {
   orderId: number;
   orderNo: string;
   customerName: string;
   dueOn: string;
   items: PrepDayOverviewItem[];
+  boxes: PrepDayOverviewBox[];
+}
+
+export interface PrepBoxLineInput {
+  lineId: number;
+  variantId: number | null;
+  nameSnapshot: string;
+  isCustomBox: boolean;
+  isBox: boolean;
+  orderId: number;
+  orderNo: string;
+  customerName: string;
+  orderStatus: OrderStatus;
+  dueOn: string;
+  isPacked: boolean;
+  quantity: number;
+  egglessMode: EgglessMode;
+  inSeasonScope: boolean;
+}
+
+export interface PrepBoxContributor {
+  orderId: number;
+  orderNo: string;
+  customerName: string;
+  dueOn: string;
+  quantity: number;
+  regularQuantity: number;
+  egglessQuantity: number;
+  mixedQuantity: number;
+}
+
+export interface PrepBoxRow {
+  key: string;
+  name: string;
+  isCustomBox: boolean;
+  overdue: number;
+  byDate: Record<string, number>;
+  toPack: number;
+  regularToPack: number;
+  egglessToPack: number;
+  mixedToPack: number;
+  orderCount: number;
+  overdueContributors: PrepBoxContributor[];
+  contributorsByDate: Record<string, PrepBoxContributor[]>;
+  seasonTotal: number;
+  seasonOrderCount: number;
+  seasonPackedOrCompleted: number;
+}
+
+export interface PrepBoxSummary {
+  totalOrdersToPack: number;
+  totalBoxesToPack: number;
+  totalSeasonOrders: number;
+  totalSeasonBoxes: number;
+}
+
+export interface PrepBoxesResult {
+  boxes: PrepBoxRow[];
+  boxSummary: PrepBoxSummary;
+  dates: string[];
+  hasOverdue: boolean;
 }
 
 export type PrepDayOverviewScope =
@@ -222,10 +295,12 @@ const addToCell = (
   }
 };
 
-const sortContributors = (
-  contributors: Iterable<PrepContributor>
-): PrepContributor[] =>
-  [...contributors].toSorted((left, right) => {
+const sortByDueOnThenOrder = <
+  T extends { dueOn: string; orderNo: string; orderId: number },
+>(
+  entries: Iterable<T>
+): T[] =>
+  [...entries].toSorted((left, right) => {
     if (left.dueOn !== right.dueOn) {
       return left.dueOn < right.dueOn ? -1 : 1;
     }
@@ -236,6 +311,10 @@ const sortContributors = (
 
     return left.orderId - right.orderId;
   });
+
+const sortContributors = (
+  contributors: Iterable<PrepContributor>
+): PrepContributor[] => sortByDueOnThenOrder(contributors);
 
 const compareStockItems = (
   left: PrepStockItemInput,
@@ -466,12 +545,15 @@ export const computePrepRunningTotals = (
   };
 };
 
-export const collectContributorsUpToDate = (
-  row: Pick<PrepRow, "overdueContributors" | "contributorsByDate">,
+export const collectContributorsUpToDate = <TContributor>(
+  row: {
+    overdueContributors: readonly TContributor[];
+    contributorsByDate: Readonly<Record<string, readonly TContributor[]>>;
+  },
   dates: readonly string[],
   targetDate: string
-): PrepContributor[] => {
-  const combined: PrepContributor[] = [...row.overdueContributors];
+): TContributor[] => {
+  const combined: TContributor[] = [...row.overdueContributors];
 
   for (const date of dates) {
     if (date > targetDate) {
@@ -488,11 +570,332 @@ export const collectContributorsUpToDate = (
   return combined;
 };
 
+interface MutableBoxCell {
+  total: number;
+  contributors: Map<number, PrepBoxContributor>;
+}
+
+interface MutableBoxGroup {
+  key: string;
+  name: string;
+  isCustomBox: boolean;
+  overdue: MutableBoxCell;
+  byDate: Map<string, MutableBoxCell>;
+  regularToPack: number;
+  egglessToPack: number;
+  mixedToPack: number;
+  orderIdsToPack: Set<number>;
+  seasonTotal: number;
+  seasonOrderIds: Set<number>;
+  seasonPackedOrCompleted: number;
+}
+
+const createEmptyBoxCell = (): MutableBoxCell => ({
+  total: 0,
+  contributors: new Map<number, PrepBoxContributor>(),
+});
+
+interface BoxGroupIdentity {
+  key: string;
+  name: string;
+  isCustomBox: boolean;
+}
+
+const getBoxGroupIdentity = (
+  line: Pick<PrepBoxLineInput, "variantId" | "nameSnapshot" | "isCustomBox">
+): BoxGroupIdentity => {
+  const trimmed = line.nameSnapshot.trim();
+
+  if (line.isCustomBox && line.variantId === null) {
+    const name = trimmed.length > 0 ? trimmed : "Custom Box";
+
+    return {
+      key: `custom:${name}`,
+      name,
+      isCustomBox: true,
+    };
+  }
+
+  const normalizedMenuName = trimmed
+    .replaceAll(MENU_BOX_EGGLESS_RE, "")
+    .replaceAll(MULTI_SPACE_RE, " ")
+    .trim();
+
+  const name =
+    normalizedMenuName.length > 0 ? normalizedMenuName : "Assorted Box";
+
+  return {
+    key: `box:${name}`,
+    name,
+    isCustomBox: false,
+  };
+};
+
+const addBoxToCell = (cell: MutableBoxCell, line: PrepBoxLineInput): void => {
+  cell.total = addSafeInteger(cell.total, line.quantity);
+
+  const regularDelta = line.egglessMode === "regular" ? line.quantity : 0;
+  const egglessDelta = line.egglessMode === "eggless" ? line.quantity : 0;
+  const mixedDelta = line.egglessMode === "mixed" ? line.quantity : 0;
+
+  const existing = cell.contributors.get(line.orderId);
+
+  if (existing === undefined) {
+    cell.contributors.set(line.orderId, {
+      orderId: line.orderId,
+      orderNo: line.orderNo,
+      customerName: line.customerName,
+      dueOn: line.dueOn,
+      quantity: line.quantity,
+      regularQuantity: regularDelta,
+      egglessQuantity: egglessDelta,
+      mixedQuantity: mixedDelta,
+    });
+  } else {
+    existing.quantity = addSafeInteger(existing.quantity, line.quantity);
+    existing.regularQuantity = addSafeInteger(
+      existing.regularQuantity,
+      regularDelta
+    );
+    existing.egglessQuantity = addSafeInteger(
+      existing.egglessQuantity,
+      egglessDelta
+    );
+    existing.mixedQuantity = addSafeInteger(existing.mixedQuantity, mixedDelta);
+  }
+};
+
+const compareBoxRows = (left: PrepBoxRow, right: PrepBoxRow): number => {
+  if (left.isCustomBox !== right.isCustomBox) {
+    return left.isCustomBox ? 1 : -1;
+  }
+
+  return left.name.localeCompare(right.name);
+};
+
+export interface ComputePrepBoxesInput {
+  lines: readonly PrepBoxLineInput[];
+  range: PrepRange;
+}
+
+const accumulateBoxDemand = (
+  lines: readonly PrepBoxLineInput[],
+  range: PrepRange
+) => {
+  const groups = new Map<string, MutableBoxGroup>();
+  const activeDates = new Set<string>();
+  const totalOrderIdsToPack = new Set<number>();
+  const totalSeasonOrderIds = new Set<number>();
+  let totalBoxesToPack = 0;
+  let totalSeasonBoxes = 0;
+
+  const getGroup = (line: PrepBoxLineInput): MutableBoxGroup => {
+    const identity = getBoxGroupIdentity(line);
+    const existing = groups.get(identity.key);
+
+    if (existing !== undefined) {
+      return existing;
+    }
+
+    const created: MutableBoxGroup = {
+      key: identity.key,
+      name: identity.name,
+      isCustomBox: identity.isCustomBox,
+      overdue: createEmptyBoxCell(),
+      byDate: new Map<string, MutableBoxCell>(),
+      regularToPack: 0,
+      egglessToPack: 0,
+      mixedToPack: 0,
+      orderIdsToPack: new Set<number>(),
+      seasonTotal: 0,
+      seasonOrderIds: new Set<number>(),
+      seasonPackedOrCompleted: 0,
+    };
+
+    groups.set(identity.key, created);
+
+    return created;
+  };
+
+  for (const line of lines) {
+    if (!line.isBox || line.orderStatus === "cancelled" || line.quantity <= 0) {
+      continue;
+    }
+
+    const isOpenUnpackedInRange =
+      line.orderStatus === "open" && !line.isPacked && line.dueOn <= range.to;
+
+    if (!isOpenUnpackedInRange && !line.inSeasonScope) {
+      continue;
+    }
+
+    const group = getGroup(line);
+
+    if (line.inSeasonScope) {
+      group.seasonTotal = addSafeInteger(group.seasonTotal, line.quantity);
+      group.seasonOrderIds.add(line.orderId);
+      totalSeasonOrderIds.add(line.orderId);
+      totalSeasonBoxes = addSafeInteger(totalSeasonBoxes, line.quantity);
+
+      if (line.orderStatus === "completed" || line.isPacked) {
+        group.seasonPackedOrCompleted = addSafeInteger(
+          group.seasonPackedOrCompleted,
+          line.quantity
+        );
+      }
+    }
+
+    if (!isOpenUnpackedInRange) {
+      continue;
+    }
+
+    group.orderIdsToPack.add(line.orderId);
+    totalOrderIdsToPack.add(line.orderId);
+    totalBoxesToPack = addSafeInteger(totalBoxesToPack, line.quantity);
+
+    if (line.egglessMode === "eggless") {
+      group.egglessToPack = addSafeInteger(group.egglessToPack, line.quantity);
+    } else if (line.egglessMode === "mixed") {
+      group.mixedToPack = addSafeInteger(group.mixedToPack, line.quantity);
+    } else {
+      group.regularToPack = addSafeInteger(group.regularToPack, line.quantity);
+    }
+
+    if (line.dueOn < range.from) {
+      addBoxToCell(group.overdue, line);
+      continue;
+    }
+
+    let dayCell = group.byDate.get(line.dueOn);
+
+    if (dayCell === undefined) {
+      dayCell = createEmptyBoxCell();
+      group.byDate.set(line.dueOn, dayCell);
+    }
+
+    addBoxToCell(dayCell, line);
+    activeDates.add(line.dueOn);
+  }
+
+  return {
+    groups,
+    activeDates,
+    boxSummary: {
+      totalOrdersToPack: totalOrderIdsToPack.size,
+      totalBoxesToPack,
+      totalSeasonOrders: totalSeasonOrderIds.size,
+      totalSeasonBoxes,
+    },
+  };
+};
+
+/**
+ * Computes box-packing counts (Assorted and Custom boxes only) across the
+ * selected prep date range and the full active season scope.
+ */
+export const computePrepBoxes = (
+  input: ComputePrepBoxesInput
+): PrepBoxesResult => {
+  const { lines, range } = input;
+
+  if (range.from > range.to) {
+    throw new RangeError("Prep range start date must be on or before end date");
+  }
+
+  const { groups, activeDates, boxSummary } = accumulateBoxDemand(lines, range);
+  const dates = [...activeDates].toSorted();
+
+  let hasOverdue = false;
+  const boxes: PrepBoxRow[] = [];
+
+  for (const group of groups.values()) {
+    const overdue = group.overdue.total;
+    const byDate: Record<string, number> = {};
+    const contributorsByDate: Record<string, PrepBoxContributor[]> = {};
+    let inRangeTotal = 0;
+
+    for (const date of dates) {
+      const cell = group.byDate.get(date);
+
+      if (cell !== undefined && cell.total > 0) {
+        byDate[date] = cell.total;
+        contributorsByDate[date] = sortByDueOnThenOrder(
+          cell.contributors.values()
+        );
+        inRangeTotal = addSafeInteger(inRangeTotal, cell.total);
+      }
+    }
+
+    const toPack = addSafeInteger(overdue, inRangeTotal);
+
+    if (toPack === 0 && group.seasonTotal === 0) {
+      continue;
+    }
+
+    if (overdue > 0) {
+      hasOverdue = true;
+    }
+
+    boxes.push({
+      key: group.key,
+      name: group.name,
+      isCustomBox: group.isCustomBox,
+      overdue,
+      byDate,
+      toPack,
+      regularToPack: group.regularToPack,
+      egglessToPack: group.egglessToPack,
+      mixedToPack: group.mixedToPack,
+      orderCount: group.orderIdsToPack.size,
+      overdueContributors: sortByDueOnThenOrder(
+        group.overdue.contributors.values()
+      ),
+      contributorsByDate,
+      seasonTotal: group.seasonTotal,
+      seasonOrderCount: group.seasonOrderIds.size,
+      seasonPackedOrCompleted: group.seasonPackedOrCompleted,
+    });
+  }
+
+  boxes.sort(compareBoxRows);
+
+  return {
+    boxes,
+    boxSummary,
+    dates,
+    hasOverdue,
+  };
+};
+
 export const collectDayOverviewOrders = (
   rows: readonly PrepRow[],
-  scope: PrepDayOverviewScope
+  scope: PrepDayOverviewScope,
+  boxRows: readonly PrepBoxRow[] = []
 ): PrepDayOverviewOrder[] => {
   const byOrderId = new Map<number, PrepDayOverviewOrder>();
+
+  const getOrCreateOrder = (contributor: {
+    orderId: number;
+    orderNo: string;
+    customerName: string;
+    dueOn: string;
+  }): PrepDayOverviewOrder => {
+    let orderEntry = byOrderId.get(contributor.orderId);
+
+    if (orderEntry === undefined) {
+      orderEntry = {
+        orderId: contributor.orderId,
+        orderNo: contributor.orderNo,
+        customerName: contributor.customerName,
+        dueOn: contributor.dueOn,
+        items: [],
+        boxes: [],
+      };
+      byOrderId.set(contributor.orderId, orderEntry);
+    }
+
+    return orderEntry;
+  };
 
   for (const row of rows) {
     const contributors =
@@ -501,18 +904,7 @@ export const collectDayOverviewOrders = (
         : (row.contributorsByDate[scope.date] ?? []);
 
     for (const contributor of contributors) {
-      let orderEntry = byOrderId.get(contributor.orderId);
-
-      if (orderEntry === undefined) {
-        orderEntry = {
-          orderId: contributor.orderId,
-          orderNo: contributor.orderNo,
-          customerName: contributor.customerName,
-          dueOn: contributor.dueOn,
-          items: [],
-        };
-        byOrderId.set(contributor.orderId, orderEntry);
-      }
+      const orderEntry = getOrCreateOrder(contributor);
 
       orderEntry.items.push({
         stockItemId: row.stockItemId,
@@ -527,15 +919,26 @@ export const collectDayOverviewOrders = (
     }
   }
 
-  return [...byOrderId.values()].toSorted((left, right) => {
-    if (left.dueOn !== right.dueOn) {
-      return left.dueOn < right.dueOn ? -1 : 1;
-    }
+  for (const boxRow of boxRows) {
+    const contributors =
+      scope.kind === "overdue"
+        ? boxRow.overdueContributors
+        : (boxRow.contributorsByDate[scope.date] ?? []);
 
-    if (left.orderNo !== right.orderNo) {
-      return left.orderNo < right.orderNo ? -1 : 1;
-    }
+    for (const contributor of contributors) {
+      const orderEntry = getOrCreateOrder(contributor);
 
-    return left.orderId - right.orderId;
-  });
+      orderEntry.boxes.push({
+        key: boxRow.key,
+        name: boxRow.name,
+        isCustomBox: boxRow.isCustomBox,
+        quantity: contributor.quantity,
+        regularQuantity: contributor.regularQuantity,
+        egglessQuantity: contributor.egglessQuantity,
+        mixedQuantity: contributor.mixedQuantity,
+      });
+    }
+  }
+
+  return sortByDueOnThenOrder(byOrderId.values());
 };

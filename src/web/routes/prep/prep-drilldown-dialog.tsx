@@ -9,7 +9,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { PrepContributorData, PrepRowData } from "@/lib/api";
+import type {
+  PrepBoxContributorData,
+  PrepBoxRowData,
+  PrepContributorData,
+  PrepRowData,
+} from "@/lib/api";
 import { formatCompactDate, formatQuantity } from "@/lib/format";
 
 import { summarizeContributorSources } from "../../../shared/prep";
@@ -23,6 +28,14 @@ export interface PrepItemDrilldownTarget {
   contributors: readonly PrepContributorData[];
 }
 
+export interface PrepBoxDrilldownTarget {
+  kind: "box";
+  box: PrepBoxRowData;
+  title: string;
+  total: number;
+  contributors: readonly PrepBoxContributorData[];
+}
+
 export interface PrepDayDrilldownTarget {
   kind: "day";
   title: string;
@@ -31,7 +44,59 @@ export interface PrepDayDrilldownTarget {
 
 export type PrepDrilldownTarget =
   | PrepItemDrilldownTarget
+  | PrepBoxDrilldownTarget
   | PrepDayDrilldownTarget;
+
+const formatBoxCount = (count: number): string =>
+  `${count} ${count === 1 ? "box" : "boxes"}`;
+
+const summarizeBoxContributors = (
+  contributors: readonly PrepBoxContributorData[]
+) => {
+  let regular = 0;
+  let eggless = 0;
+  let mixed = 0;
+
+  for (const contributor of contributors) {
+    regular += contributor.regularQuantity;
+    eggless += contributor.egglessQuantity;
+    mixed += contributor.mixedQuantity;
+  }
+
+  return { regular, eggless, mixed };
+};
+
+const formatBoxModeBreakdown = (counts: {
+  regularQuantity: number;
+  egglessQuantity: number;
+  mixedQuantity: number;
+}): string | null => {
+  const modeCount =
+    Number(counts.regularQuantity > 0) +
+    Number(counts.egglessQuantity > 0) +
+    Number(counts.mixedQuantity > 0);
+
+  if (modeCount <= 1) {
+    return null;
+  }
+
+  return [
+    counts.regularQuantity > 0 ? `${counts.regularQuantity} regular` : null,
+    counts.egglessQuantity > 0 ? `${counts.egglessQuantity} eggless` : null,
+    counts.mixedQuantity > 0 ? `${counts.mixedQuantity} mixed` : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
+};
+
+const MixedBoxBadge = () => (
+  <Badge
+    variant="outline"
+    className="border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+  >
+    Mixed
+  </Badge>
+);
 
 interface PrepDrilldownDialogProps {
   target: PrepDrilldownTarget | null;
@@ -169,6 +234,127 @@ const ItemDrilldownContent = ({
   );
 };
 
+const BoxDrilldownContent = ({
+  target,
+  rangeFrom,
+  onClose,
+}: {
+  target: PrepBoxDrilldownTarget;
+  rangeFrom: string;
+  onClose: () => void;
+}) => {
+  const breakdown = summarizeBoxContributors(target.contributors);
+  const showBreakdown = breakdown.eggless > 0 || breakdown.mixed > 0;
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex flex-wrap items-center gap-2">
+          <span>{target.box.name}</span>
+          {target.box.isCustomBox ? (
+            <Badge variant="outline">Custom box</Badge>
+          ) : null}
+        </DialogTitle>
+        <DialogDescription>
+          {target.title} · {formatBoxCount(target.total)} across{" "}
+          {target.contributors.length}{" "}
+          {target.contributors.length === 1 ? "order" : "orders"}
+        </DialogDescription>
+      </DialogHeader>
+
+      {showBreakdown ? (
+        <div className="bg-muted/50 border-border flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-xs">
+          <span>
+            <span className="text-muted-foreground">Regular: </span>
+            <span className="font-mono font-semibold">{breakdown.regular}</span>
+          </span>
+          {breakdown.eggless > 0 ? (
+            <>
+              <span className="text-muted-foreground" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                <span className="text-muted-foreground">Eggless: </span>
+                <span className="font-mono font-semibold">
+                  {breakdown.eggless}
+                </span>
+              </span>
+            </>
+          ) : null}
+          {breakdown.mixed > 0 ? (
+            <>
+              <span className="text-muted-foreground" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                <span className="text-muted-foreground">Mixed: </span>
+                <span className="font-mono font-semibold">
+                  {breakdown.mixed}
+                </span>
+              </span>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+        {target.contributors.map((contributor) => {
+          const isOverdue = contributor.dueOn < rangeFrom;
+          const modeBreakdown = formatBoxModeBreakdown(contributor);
+
+          return (
+            <div
+              key={`${contributor.orderId}-${contributor.dueOn}`}
+              className="border-border flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to={`/orders/${contributor.orderId}`}
+                    onClick={onClose}
+                    className="text-primary font-mono text-xs font-semibold hover:underline"
+                  >
+                    {contributor.orderNo}
+                  </Link>
+                  <span className="truncate font-medium">
+                    {contributor.customerName}
+                  </span>
+                  {contributor.egglessQuantity > 0 ? <EgglessBadge /> : null}
+                  {contributor.mixedQuantity > 0 ? <MixedBoxBadge /> : null}
+                </div>
+
+                <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                  <span>Due {formatCompactDate(contributor.dueOn)}</span>
+                  {isOverdue ? (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+                    >
+                      Overdue
+                    </Badge>
+                  ) : null}
+                  {modeBreakdown === null ? null : (
+                    <span>· {modeBreakdown}</span>
+                  )}
+                </div>
+              </div>
+
+              <span className="shrink-0 font-mono text-sm font-semibold">
+                {formatBoxCount(contributor.quantity)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="border-border flex items-center justify-between border-t pt-3 text-sm font-semibold">
+        <span>Total</span>
+        <span className="font-mono">{formatBoxCount(target.total)}</span>
+      </div>
+    </>
+  );
+};
+
 const DayDrilldownContent = ({
   target,
   rangeFrom,
@@ -223,22 +409,62 @@ const DayDrilldownContent = ({
               </div>
             </div>
 
-            <ul className="border-border/60 space-y-1 border-t pt-1.5 text-xs">
-              {order.items.map((item) => (
-                <li
-                  key={item.stockItemId}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="truncate">{item.name}</span>
-                    {item.isEggless ? <EgglessBadge /> : null}
-                  </div>
-                  <span className="shrink-0 font-mono font-semibold">
-                    {formatQuantity(item.quantity, item.unit)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {order.boxes.length > 0 ? (
+              <div className="border-border/60 space-y-1 border-t pt-1.5 text-xs">
+                <div className="text-muted-foreground text-[11px] font-medium uppercase">
+                  Boxes
+                </div>
+                <ul className="space-y-1">
+                  {order.boxes.map((box) => {
+                    const modeBreakdown = formatBoxModeBreakdown(box);
+
+                    return (
+                      <li
+                        key={box.key}
+                        className="flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <span className="truncate font-medium">
+                              {box.name}
+                            </span>
+                            {box.egglessQuantity > 0 ? <EgglessBadge /> : null}
+                            {box.mixedQuantity > 0 ? <MixedBoxBadge /> : null}
+                          </div>
+                          {modeBreakdown === null ? null : (
+                            <div className="text-muted-foreground text-[11px]">
+                              {modeBreakdown}
+                            </div>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-mono font-semibold">
+                          {formatBoxCount(box.quantity)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+
+            {order.items.length > 0 ? (
+              <ul className="border-border/60 space-y-1 border-t pt-1.5 text-xs">
+                {order.items.map((item) => (
+                  <li
+                    key={item.stockItemId}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="truncate">{item.name}</span>
+                      {item.isEggless ? <EgglessBadge /> : null}
+                    </div>
+                    <span className="shrink-0 font-mono font-semibold">
+                      {formatQuantity(item.quantity, item.unit)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
         );
       })}
@@ -259,6 +485,16 @@ export const PrepDrilldownDialog = ({
     if (target.kind === "item") {
       return (
         <ItemDrilldownContent
+          target={target}
+          rangeFrom={rangeFrom}
+          onClose={onClose}
+        />
+      );
+    }
+
+    if (target.kind === "box") {
+      return (
+        <BoxDrilldownContent
           target={target}
           rangeFrom={rangeFrom}
           onClose={onClose}

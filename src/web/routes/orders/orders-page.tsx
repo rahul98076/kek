@@ -101,6 +101,7 @@ const INITIAL_FILTERS: OrderListFilters = {
   paymentStatus: "",
   fulfilment: "",
   egglessOnly: false,
+  boxesOnly: false,
   search: "",
 };
 
@@ -112,6 +113,7 @@ const hasActiveFilters = (filters: OrderListFilters): boolean =>
   filters.paymentStatus.length > 0 ||
   filters.fulfilment.length > 0 ||
   filters.egglessOnly ||
+  filters.boxesOnly ||
   filters.search.trim().length > 0;
 
 const countSecondaryFilters = (filters: OrderListFilters): number => {
@@ -142,6 +144,10 @@ const countSecondaryFilters = (filters: OrderListFilters): number => {
   }
 
   if (filters.egglessOnly) {
+    count += 1;
+  }
+
+  if (filters.boxesOnly) {
     count += 1;
   }
 
@@ -177,6 +183,10 @@ const buildOrdersQueryParams = (filters: OrderListFilters) => {
 
   if (filters.egglessOnly) {
     query.egglessOnly = "true";
+  }
+
+  if (filters.boxesOnly) {
+    query.boxesOnly = "true";
   }
 
   if (filters.search.trim().length > 0) {
@@ -994,23 +1004,42 @@ const OrdersFilterCard = ({
             </NativeSelect>
           </div>
 
-          <div className="flex items-end justify-between gap-2 pb-1">
-            <label
-              htmlFor="filter-eggless"
-              className="flex cursor-pointer items-center gap-2 text-sm"
-            >
-              <Checkbox
-                id="filter-eggless"
-                checked={filters.egglessOnly}
-                onCheckedChange={(checked) => {
-                  onChangeFilters((prev) => ({
-                    ...prev,
-                    egglessOnly: checked === true,
-                  }));
-                }}
-              />
-              <span>Eggless only</span>
-            </label>
+          <div className="flex flex-wrap items-end justify-between gap-2 pb-1">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label
+                htmlFor="filter-eggless"
+                className="flex cursor-pointer items-center gap-2 text-sm"
+              >
+                <Checkbox
+                  id="filter-eggless"
+                  checked={filters.egglessOnly}
+                  onCheckedChange={(checked) => {
+                    onChangeFilters((prev) => ({
+                      ...prev,
+                      egglessOnly: checked === true,
+                    }));
+                  }}
+                />
+                <span>Eggless only</span>
+              </label>
+
+              <label
+                htmlFor="filter-boxes"
+                className="flex cursor-pointer items-center gap-2 text-sm"
+              >
+                <Checkbox
+                  id="filter-boxes"
+                  checked={filters.boxesOnly}
+                  onCheckedChange={(checked) => {
+                    onChangeFilters((prev) => ({
+                      ...prev,
+                      boxesOnly: checked === true,
+                    }));
+                  }}
+                />
+                <span>Boxes only</span>
+              </label>
+            </div>
 
             {anyFilterActive ? (
               <Button
