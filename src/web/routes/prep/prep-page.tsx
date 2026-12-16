@@ -35,11 +35,13 @@ import {
 import { PrepBoxesCard } from "./prep-boxes-card";
 import { PrepByDayView } from "./prep-by-day-view";
 import type { PrepByDayCellSelection } from "./prep-by-day-view";
+import { PrepByPackView } from "./prep-by-pack-view";
+import type { PrepPackTileDrilldownSelection } from "./prep-by-pack-view";
 import { PrepDrilldownDialog } from "./prep-drilldown-dialog";
 import type { PrepDrilldownTarget } from "./prep-drilldown-dialog";
 import { PrepPrintSheets } from "./prep-print-sheets";
 
-type PrepViewMode = "by-item" | "by-day";
+type PrepViewMode = "by-item" | "by-day" | "by-pack";
 
 const PREP_VIEW_STORAGE_KEY = "kek-prep-view";
 
@@ -47,7 +49,11 @@ const readStoredPrepView = (): PrepViewMode => {
   try {
     const stored = window.localStorage.getItem(PREP_VIEW_STORAGE_KEY);
 
-    return stored === "by-day" ? "by-day" : "by-item";
+    if (stored === "by-day" || stored === "by-pack") {
+      return stored;
+    }
+
+    return "by-item";
   } catch {
     return "by-item";
   }
@@ -67,7 +73,7 @@ interface CustomRange {
 }
 
 const parsePrepViewParam = (raw: string | null): PrepViewMode | null => {
-  if (raw === "by-day" || raw === "by-item") {
+  if (raw === "by-day" || raw === "by-item" || raw === "by-pack") {
     return raw;
   }
 
@@ -124,7 +130,8 @@ interface PrepDayDrilldownSelection {
 type PrepDrilldownSelection =
   | PrepItemDrilldownSelection
   | PrepBoxDrilldownSelection
-  | PrepDayDrilldownSelection;
+  | PrepDayDrilldownSelection
+  | PrepPackTileDrilldownSelection;
 
 interface GroupedRows {
   group: StockGroup;
@@ -223,6 +230,24 @@ const resolveBoxDrilldownTarget = (
   };
 };
 
+const resolvePackDrilldownTarget = (
+  data: PrepSummaryResponse,
+  selection: PrepPackTileDrilldownSelection
+): PrepDrilldownTarget | null => {
+  const product = data.packs.find((item) => item.key === selection.productKey);
+  const size = product?.sizes.find((item) => item.key === selection.sizeKey);
+
+  if (product === undefined || size === undefined || size.toPack <= 0) {
+    return null;
+  }
+
+  return {
+    kind: "pack",
+    product,
+    size,
+  };
+};
+
 const resolveDrilldownTarget = (
   data: PrepSummaryResponse | undefined,
   selection: PrepDrilldownSelection | null
@@ -254,6 +279,10 @@ const resolveDrilldownTarget = (
 
   if (selection.kind === "box") {
     return resolveBoxDrilldownTarget(data, selection);
+  }
+
+  if (selection.kind === "pack") {
+    return resolvePackDrilldownTarget(data, selection);
   }
 
   const row = data.rows.find(
@@ -815,6 +844,20 @@ const PrepControlsCard = ({
           >
             By day
           </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "by-pack"}
+            className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              viewMode === "by-pack"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            onClick={() => {
+              onChangeViewMode("by-pack");
+            }}
+          >
+            By pack
+          </button>
         </fieldset>
 
         {data === undefined ? null : (
@@ -1085,6 +1128,16 @@ const PrepBody = ({
         onSelect={(selection: PrepByDayCellSelection) => {
           onOpenDrilldown(selection);
         }}
+      />
+    );
+  }
+
+  if (viewMode === "by-pack") {
+    return (
+      <PrepByPackView
+        packs={data.packs}
+        containerTotals={data.containerTotals}
+        onOpenDrilldown={onOpenDrilldown}
       />
     );
   }

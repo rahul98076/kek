@@ -2,6 +2,13 @@
 
 Plain-English notes for every update to kek, newest first.
 
+## 2026.12.16 — By pack view on Prep
+
+- **Prep** now has a **By pack** tab that shows exact pack counts for each item and size, such as `1/4 kg`, `1/2 kg`, and `1 kg`.
+- Regular and Eggless items appear as separate rows, while Assorted boxes show Regular, Eggless, and Mixed counts per size.
+- A **Containers needed** summary at the top totals empty containers across sweets, chocolates, boxes, and cakes, alongside full-season totals.
+- Filter by category and tap any pack count to see every open order behind it.
+
 ## 2026.12.15 — Box counts on Prep and Boxes filter on Orders
 
 - **Prep** now shows a **Boxes to pack** summary for Assorted and Custom boxes, with Regular and Eggless counts plus the full season total for ordering empty boxes.

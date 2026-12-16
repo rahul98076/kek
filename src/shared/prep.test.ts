@@ -5,6 +5,7 @@ import {
   collectDayOverviewOrders,
   computeDefaultPrepRange,
   computePrepBoxes,
+  computePrepPacks,
   computePrepRunningTotals,
   computePrepTable,
   summarizeContributorSources,
@@ -12,6 +13,7 @@ import {
 import type {
   PrepBoxLineInput,
   PrepOrderLineInput,
+  PrepPackLineInput,
   PrepStockItemInput,
 } from "./prep";
 
@@ -1223,5 +1225,428 @@ describe("computePrepBoxes", () => {
         mixedQuantity: 0,
       },
     ]);
+  });
+});
+
+const makePackLine = (
+  overrides: Partial<PrepPackLineInput>
+): PrepPackLineInput => ({
+  orderId: 1,
+  orderNo: "XMAS26-001",
+  customerName: "Asha",
+  orderStatus: "open",
+  seasonId: 1,
+  dueOn: "2026-12-20",
+  isPacked: false,
+  quantity: 1,
+  variantId: 10,
+  productName: "Marzipan",
+  productCategory: "sweet",
+  productSortOrder: 10,
+  variantLabel: "1/2 kg",
+  variantSortOrder: 2,
+  nameSnapshot: "Marzipan 1/2 kg",
+  isCustomBox: false,
+  egglessMode: "regular",
+  ...overrides,
+});
+
+describe("computePrepPacks", () => {
+  it("separates regular and eggless non-box products across sizes and sorts by category, product, and size", () => {
+    const lines: PrepPackLineInput[] = [
+      makePackLine({
+        orderId: 1,
+        orderNo: "XMAS26-001",
+        customerName: "Asha",
+        variantId: 11,
+        variantLabel: "1 kg",
+        variantSortOrder: 3,
+        quantity: 1,
+        egglessMode: "regular",
+      }),
+      makePackLine({
+        orderId: 2,
+        orderNo: "XMAS26-002",
+        customerName: "Bina",
+        variantId: 9,
+        variantLabel: "1/4 kg",
+        variantSortOrder: 1,
+        quantity: 3,
+        egglessMode: "regular",
+      }),
+      makePackLine({
+        orderId: 3,
+        orderNo: "XMAS26-003",
+        customerName: "Cora",
+        variantId: 10,
+        variantLabel: "1/2 kg",
+        variantSortOrder: 2,
+        quantity: 2,
+        egglessMode: "regular",
+      }),
+      makePackLine({
+        orderId: 4,
+        orderNo: "XMAS26-004",
+        customerName: "Dev",
+        variantId: 12,
+        variantLabel: "1/4 kg",
+        variantSortOrder: 1,
+        quantity: 2,
+        egglessMode: "eggless",
+      }),
+      makePackLine({
+        orderId: 5,
+        orderNo: "XMAS26-005",
+        customerName: "Eve",
+        variantId: 13,
+        variantLabel: "1/2 kg",
+        variantSortOrder: 2,
+        quantity: 4,
+        egglessMode: "eggless",
+      }),
+    ];
+
+    const result = computePrepPacks(
+      lines,
+      { from: "2026-12-18", to: "2026-12-25" },
+      1
+    );
+
+    expect(result.packGroups).toHaveLength(2);
+
+    const [regularMarzipan, egglessMarzipan] = result.packGroups;
+
+    expect(regularMarzipan?.productName).toBe("Marzipan");
+    expect(regularMarzipan?.egglessMode).toBe("regular");
+    expect(regularMarzipan?.totalToPack).toBe(6);
+    expect(regularMarzipan?.totalSeason).toBe(6);
+    expect(regularMarzipan?.sizes.map((size) => size.sizeLabel)).toEqual([
+      "1/4 kg",
+      "1/2 kg",
+      "1 kg",
+    ]);
+    expect(regularMarzipan?.sizes.map((size) => size.toPack)).toEqual([
+      3, 2, 1,
+    ]);
+
+    expect(egglessMarzipan?.productName).toBe("Marzipan");
+    expect(egglessMarzipan?.egglessMode).toBe("eggless");
+    expect(egglessMarzipan?.totalToPack).toBe(6);
+    expect(egglessMarzipan?.sizes.map((size) => size.sizeLabel)).toEqual([
+      "1/4 kg",
+      "1/2 kg",
+    ]);
+    expect(egglessMarzipan?.sizes.map((size) => size.toPack)).toEqual([2, 4]);
+  });
+
+  it("excludes packed and completed lines from toPack while counting them in seasonTotal, and excludes cancelled orders", () => {
+    const lines: PrepPackLineInput[] = [
+      // Open unpacked in range
+      makePackLine({
+        orderId: 1,
+        orderNo: "XMAS26-001",
+        quantity: 2,
+        isPacked: false,
+      }),
+      // Packed on open order
+      makePackLine({
+        orderId: 2,
+        orderNo: "XMAS26-002",
+        quantity: 3,
+        isPacked: true,
+      }),
+      // Completed order
+      makePackLine({
+        orderId: 3,
+        orderNo: "XMAS26-003",
+        orderStatus: "completed",
+        quantity: 4,
+        isPacked: true,
+      }),
+      // Cancelled order (excluded from both)
+      makePackLine({
+        orderId: 4,
+        orderNo: "XMAS26-004",
+        orderStatus: "cancelled",
+        quantity: 10,
+      }),
+      // Future open order after range.to (counted in seasonTotal, not toPack)
+      makePackLine({
+        orderId: 5,
+        orderNo: "XMAS26-005",
+        dueOn: "2026-12-28",
+        quantity: 1,
+      }),
+    ];
+
+    const result = computePrepPacks(
+      lines,
+      { from: "2026-12-18", to: "2026-12-25" },
+      1
+    );
+
+    expect(result.packGroups).toHaveLength(1);
+    const size = result.packGroups[0]?.sizes[0];
+    expect(size?.toPack).toBe(2);
+    expect(size?.orderCount).toBe(1);
+    expect(size?.seasonTotal).toBe(10);
+    expect(size?.seasonOrderCount).toBe(4);
+    expect(size?.contributors).toHaveLength(1);
+    expect(size?.contributors[0]?.orderNo).toBe("XMAS26-001");
+  });
+
+  it("counts overdue lines in both overdue and toPack", () => {
+    const lines: PrepPackLineInput[] = [
+      makePackLine({
+        orderId: 10,
+        orderNo: "XMAS26-010",
+        customerName: "Late",
+        dueOn: "2026-12-15",
+        quantity: 2,
+      }),
+      makePackLine({
+        orderId: 11,
+        orderNo: "XMAS26-011",
+        customerName: "On Time",
+        dueOn: "2026-12-20",
+        quantity: 3,
+      }),
+    ];
+
+    const result = computePrepPacks(
+      lines,
+      { from: "2026-12-18", to: "2026-12-25" },
+      1
+    );
+
+    const size = result.packGroups[0]?.sizes[0];
+    expect(size?.overdue).toBe(2);
+    expect(size?.toPack).toBe(5);
+    expect(size?.contributors.map((entry) => entry.orderNo)).toEqual([
+      "XMAS26-010",
+      "XMAS26-011",
+    ]);
+  });
+
+  it("combines sweets and chocolates by size in containerTotals and keeps other buckets separate", () => {
+    const lines: PrepPackLineInput[] = [
+      makePackLine({
+        orderId: 1,
+        productName: "Marzipan",
+        productCategory: "sweet",
+        variantLabel: "1/4 kg",
+        variantSortOrder: 1,
+        quantity: 4,
+      }),
+      makePackLine({
+        orderId: 2,
+        productName: "Milkcream",
+        productCategory: "sweet",
+        variantLabel: "1/2 kg",
+        variantSortOrder: 2,
+        quantity: 5,
+      }),
+      makePackLine({
+        orderId: 3,
+        productName: "Plain Chocolates",
+        productCategory: "chocolate",
+        variantLabel: "1/4 kg",
+        variantSortOrder: 1,
+        quantity: 3,
+      }),
+      makePackLine({
+        orderId: 4,
+        productName: "Plain Chocolates",
+        productCategory: "chocolate",
+        variantLabel: "1 kg",
+        variantSortOrder: 3,
+        quantity: 2,
+      }),
+      makePackLine({
+        orderId: 5,
+        productName: "Dark Fruit Rum Cake",
+        productCategory: "cake",
+        variantLabel: "1/2 kg",
+        variantSortOrder: 1,
+        quantity: 6,
+      }),
+    ];
+
+    const result = computePrepPacks(
+      lines,
+      { from: "2026-12-18", to: "2026-12-25" },
+      1
+    );
+
+    expect(result.containerTotals).toEqual([
+      {
+        bucket: "sweets_chocolates",
+        bucketLabel: "Sweets & chocolates",
+        sizeLabel: "1/4 kg",
+        toPack: 7,
+        seasonTotal: 7,
+      },
+      {
+        bucket: "sweets_chocolates",
+        bucketLabel: "Sweets & chocolates",
+        sizeLabel: "1/2 kg",
+        toPack: 5,
+        seasonTotal: 5,
+      },
+      {
+        bucket: "sweets_chocolates",
+        bucketLabel: "Sweets & chocolates",
+        sizeLabel: "1 kg",
+        toPack: 2,
+        seasonTotal: 2,
+      },
+      {
+        bucket: "cake",
+        bucketLabel: "Cakes",
+        sizeLabel: "1/2 kg",
+        toPack: 6,
+        seasonTotal: 6,
+      },
+    ]);
+  });
+
+  it("aggregates multi-line orders once in orderCount and contributors and splits box eggless modes per size", () => {
+    const lines: PrepPackLineInput[] = [
+      // Same order with two Marzipan 1/2 kg lines
+      makePackLine({
+        orderId: 20,
+        orderNo: "XMAS26-020",
+        customerName: "Fay",
+        quantity: 2,
+      }),
+      makePackLine({
+        orderId: 20,
+        orderNo: "XMAS26-020",
+        customerName: "Fay",
+        quantity: 3,
+      }),
+      // Box lines: regular + eggless + mixed on same Small size
+      makePackLine({
+        orderId: 21,
+        orderNo: "XMAS26-021",
+        customerName: "Gita",
+        variantId: 50,
+        productName: "Assorted Sweets Box",
+        productCategory: "box",
+        productSortOrder: 50,
+        variantLabel: "Small (approx. 1/2 kg)",
+        variantSortOrder: 1,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        quantity: 2,
+        egglessMode: "regular",
+      }),
+      makePackLine({
+        orderId: 21,
+        orderNo: "XMAS26-021",
+        customerName: "Gita",
+        variantId: 51,
+        productName: "Assorted Sweets Box",
+        productCategory: "box",
+        productSortOrder: 50,
+        variantLabel: "Small (approx. 1/2 kg)",
+        variantSortOrder: 1,
+        nameSnapshot: "Assorted Sweets Box (Eggless) Small (approx. 1/2 kg)",
+        quantity: 1,
+        egglessMode: "eggless",
+      }),
+      makePackLine({
+        orderId: 22,
+        orderNo: "XMAS26-022",
+        customerName: "Hari",
+        variantId: 50,
+        productName: "Assorted Sweets Box",
+        productCategory: "box",
+        productSortOrder: 50,
+        variantLabel: "Small (approx. 1/2 kg)",
+        variantSortOrder: 1,
+        nameSnapshot: "Assorted Sweets Box Small (approx. 1/2 kg)",
+        quantity: 1,
+        egglessMode: "mixed",
+      }),
+      // Custom one-off item
+      makePackLine({
+        orderId: 23,
+        orderNo: "XMAS26-023",
+        customerName: "Isha",
+        variantId: null,
+        productName: null,
+        productCategory: null,
+        productSortOrder: null,
+        variantLabel: null,
+        variantSortOrder: null,
+        nameSnapshot: "Special Ribbon Tin",
+        isCustomBox: false,
+        quantity: 2,
+        egglessMode: "regular",
+      }),
+    ];
+
+    const result = computePrepPacks(
+      lines,
+      { from: "2026-12-18", to: "2026-12-25" },
+      1
+    );
+
+    const marzipan = result.packGroups.find(
+      (group) => group.productName === "Marzipan"
+    );
+
+    const marzipanHalf = marzipan?.sizes[0];
+    expect(marzipanHalf?.toPack).toBe(5);
+    expect(marzipanHalf?.orderCount).toBe(1);
+    expect(marzipanHalf?.contributors).toEqual([
+      {
+        orderId: 20,
+        orderNo: "XMAS26-020",
+        customerName: "Fay",
+        dueOn: "2026-12-20",
+        quantity: 5,
+        regularQuantity: 5,
+        egglessQuantity: 0,
+        mixedQuantity: 0,
+      },
+    ]);
+
+    const box = result.packGroups.find(
+      (group) => group.productName === "Assorted Sweets Box"
+    );
+
+    expect(box?.category).toBe("box");
+    const boxSmall = box?.sizes[0];
+    expect(boxSmall?.sizeLabel).toBe("Small (approx. 1/2 kg)");
+    expect(boxSmall?.toPack).toBe(4);
+    expect(boxSmall?.regularToPack).toBe(2);
+    expect(boxSmall?.egglessToPack).toBe(1);
+    expect(boxSmall?.mixedToPack).toBe(1);
+    expect(boxSmall?.orderCount).toBe(2);
+    expect(boxSmall?.contributors[0]).toEqual({
+      orderId: 21,
+      orderNo: "XMAS26-021",
+      customerName: "Gita",
+      dueOn: "2026-12-20",
+      quantity: 3,
+      regularQuantity: 2,
+      egglessQuantity: 1,
+      mixedQuantity: 0,
+    });
+
+    const customItem = result.packGroups.find(
+      (group) => group.productName === "Special Ribbon Tin"
+    );
+
+    expect(customItem?.category).toBe("other");
+    expect(customItem?.sizes[0]?.sizeLabel).toBe("Custom");
+    expect(customItem?.sizes[0]?.toPack).toBe(2);
+  });
+
+  it("throws when range.from is after range.to", () => {
+    expect(() =>
+      computePrepPacks([], { from: "2026-12-25", to: "2026-12-18" }, 1)
+    ).toThrow(RangeError);
   });
 });

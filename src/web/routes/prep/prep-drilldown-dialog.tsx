@@ -13,6 +13,8 @@ import type {
   PrepBoxContributorData,
   PrepBoxRowData,
   PrepContributorData,
+  PrepPackProductRowData,
+  PrepPackSizeRowData,
   PrepRowData,
 } from "@/lib/api";
 import { formatCompactDate, formatQuantity } from "@/lib/format";
@@ -42,13 +44,23 @@ export interface PrepDayDrilldownTarget {
   orders: readonly PrepDayOverviewOrder[];
 }
 
+export interface PrepPackDrilldownTarget {
+  kind: "pack";
+  product: PrepPackProductRowData;
+  size: PrepPackSizeRowData;
+}
+
 export type PrepDrilldownTarget =
   | PrepItemDrilldownTarget
   | PrepBoxDrilldownTarget
-  | PrepDayDrilldownTarget;
+  | PrepDayDrilldownTarget
+  | PrepPackDrilldownTarget;
 
 const formatBoxCount = (count: number): string =>
   `${count} ${count === 1 ? "box" : "boxes"}`;
+
+const formatPackCount = (count: number): string =>
+  `${count} ${count === 1 ? "pack" : "packs"}`;
 
 const summarizeBoxContributors = (
   contributors: readonly PrepBoxContributorData[]
@@ -472,6 +484,145 @@ const DayDrilldownContent = ({
   </>
 );
 
+const PackDrilldownContent = ({
+  target,
+  rangeFrom,
+  onClose,
+}: {
+  target: PrepPackDrilldownTarget;
+  rangeFrom: string;
+  onClose: () => void;
+}) => {
+  const { product, size } = target;
+  const isBox = product.category === "box";
+
+  const showBreakdown =
+    isBox && (size.egglessToPack > 0 || size.mixedToPack > 0);
+
+  const showSeasonTotal = size.seasonTotal !== size.toPack;
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex flex-wrap items-center gap-2">
+          <span>
+            {product.productName} · {size.sizeLabel}
+          </span>
+          {product.egglessMode === "eggless" ? <EgglessBadge /> : null}
+          {product.egglessMode === "mixed" ? <MixedBoxBadge /> : null}
+          {product.isCustomBox ? (
+            <Badge variant="outline">Custom box</Badge>
+          ) : null}
+        </DialogTitle>
+        <DialogDescription>
+          {formatPackCount(size.toPack)} across {size.orderCount}{" "}
+          {size.orderCount === 1 ? "order" : "orders"}
+          {showSeasonTotal ? ` · ${size.seasonTotal} season total` : ""}
+        </DialogDescription>
+      </DialogHeader>
+
+      {showBreakdown ? (
+        <div className="bg-muted/50 border-border flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-xs">
+          <span>
+            <span className="text-muted-foreground">Regular: </span>
+            <span className="font-mono font-semibold">
+              {size.regularToPack}
+            </span>
+          </span>
+          {size.egglessToPack > 0 ? (
+            <>
+              <span className="text-muted-foreground" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                <span className="text-muted-foreground">Eggless: </span>
+                <span className="font-mono font-semibold">
+                  {size.egglessToPack}
+                </span>
+              </span>
+            </>
+          ) : null}
+          {size.mixedToPack > 0 ? (
+            <>
+              <span className="text-muted-foreground" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                <span className="text-muted-foreground">Mixed: </span>
+                <span className="font-mono font-semibold">
+                  {size.mixedToPack}
+                </span>
+              </span>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+        {size.contributors.map((contributor) => {
+          const isOverdue = contributor.dueOn < rangeFrom;
+
+          const modeBreakdown = isBox
+            ? formatBoxModeBreakdown(contributor)
+            : null;
+
+          return (
+            <div
+              key={`${contributor.orderId}-${contributor.dueOn}`}
+              className="border-border flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to={`/orders/${contributor.orderId}`}
+                    onClick={onClose}
+                    className="text-primary font-mono text-xs font-semibold hover:underline"
+                  >
+                    {contributor.orderNo}
+                  </Link>
+                  <span className="truncate font-medium">
+                    {contributor.customerName}
+                  </span>
+                  {isBox && contributor.egglessQuantity > 0 ? (
+                    <EgglessBadge />
+                  ) : null}
+                  {isBox && contributor.mixedQuantity > 0 ? (
+                    <MixedBoxBadge />
+                  ) : null}
+                </div>
+
+                <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                  <span>Due {formatCompactDate(contributor.dueOn)}</span>
+                  {isOverdue ? (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+                    >
+                      Overdue
+                    </Badge>
+                  ) : null}
+                  {modeBreakdown === null ? null : (
+                    <span>· {modeBreakdown}</span>
+                  )}
+                </div>
+              </div>
+
+              <span className="shrink-0 font-mono text-sm font-semibold">
+                {formatPackCount(contributor.quantity)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="border-border flex items-center justify-between border-t pt-3 text-sm font-semibold">
+        <span>Total</span>
+        <span className="font-mono">{formatPackCount(size.toPack)}</span>
+      </div>
+    </>
+  );
+};
+
 export const PrepDrilldownDialog = ({
   target,
   rangeFrom,
@@ -495,6 +646,16 @@ export const PrepDrilldownDialog = ({
     if (target.kind === "box") {
       return (
         <BoxDrilldownContent
+          target={target}
+          rangeFrom={rangeFrom}
+          onClose={onClose}
+        />
+      );
+    }
+
+    if (target.kind === "pack") {
+      return (
+        <PackDrilldownContent
           target={target}
           rangeFrom={rangeFrom}
           onClose={onClose}

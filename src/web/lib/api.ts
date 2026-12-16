@@ -155,6 +155,15 @@ export type PrepBoxContributorData =
 
 export type PrepBoxSummaryData = PrepResponse["boxSummary"];
 
+export type PrepPackProductRowData = PrepResponse["packs"][number];
+
+export type PrepPackSizeRowData = PrepPackProductRowData["sizes"][number];
+
+export type PrepPackContributorData =
+  PrepPackSizeRowData["contributors"][number];
+
+export type PrepContainerTotalData = PrepResponse["containerTotals"][number];
+
 export type ReportsSummaryResponse = ReportsResponse;
 
 export type ReportItemRowData = ReportsResponse["byItem"][number];

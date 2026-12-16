@@ -1,5 +1,11 @@
-import { STOCK_GROUPS } from "./domain";
-import type { EgglessMode, OrderStatus, StockGroup, StockUnit } from "./domain";
+import { PRODUCT_CATEGORIES, STOCK_GROUPS } from "./domain";
+import type {
+  EgglessMode,
+  OrderStatus,
+  ProductCategory,
+  StockGroup,
+  StockUnit,
+} from "./domain";
 import { addDaysIso } from "./order-logic";
 import { computeLineStockNeeds } from "./stock-logic";
 import type { StockComponentQuantity } from "./stock-logic";
@@ -941,4 +947,604 @@ export const collectDayOverviewOrders = (
   }
 
   return sortByDueOnThenOrder(byOrderId.values());
+};
+
+export const PREP_CONTAINER_BUCKETS = [
+  "sweets_chocolates",
+  "box",
+  "cake",
+  "baked",
+  "drink",
+  "other",
+] as const;
+
+export type PrepContainerBucket = (typeof PREP_CONTAINER_BUCKETS)[number];
+
+const PREP_CONTAINER_BUCKET_LABELS: Record<PrepContainerBucket, string> = {
+  sweets_chocolates: "Sweets & chocolates",
+  box: "Assorted & custom boxes",
+  cake: "Cakes",
+  baked: "Baked treats",
+  drink: "Drinks",
+  other: "Other",
+};
+
+const PRODUCT_CATEGORY_ORDER = new Map<ProductCategory, number>(
+  PRODUCT_CATEGORIES.map((category, index) => [category, index])
+);
+
+const CONTAINER_BUCKET_ORDER = new Map<PrepContainerBucket, number>(
+  PREP_CONTAINER_BUCKETS.map((bucket, index) => [bucket, index])
+);
+
+const EGGLESS_MODE_ORDER: Record<EgglessMode, number> = {
+  regular: 0,
+  mixed: 1,
+  eggless: 2,
+};
+
+export interface PrepPackLineInput {
+  orderId: number;
+  orderNo: string;
+  customerName: string;
+  orderStatus: OrderStatus;
+  seasonId: number;
+  dueOn: string;
+  isPacked: boolean;
+  quantity: number;
+  variantId: number | null;
+  productName: string | null;
+  productCategory: ProductCategory | null;
+  productSortOrder: number | null;
+  variantLabel: string | null;
+  variantSortOrder: number | null;
+  nameSnapshot: string;
+  isCustomBox: boolean;
+  egglessMode: EgglessMode;
+}
+
+export interface PrepPackContributor {
+  orderId: number;
+  orderNo: string;
+  customerName: string;
+  dueOn: string;
+  quantity: number;
+  regularQuantity: number;
+  egglessQuantity: number;
+  mixedQuantity: number;
+}
+
+export interface PrepPackSizeRow {
+  key: string;
+  sizeLabel: string;
+  toPack: number;
+  overdue: number;
+  orderCount: number;
+  regularToPack: number;
+  egglessToPack: number;
+  mixedToPack: number;
+  seasonTotal: number;
+  seasonOrderCount: number;
+  contributors: PrepPackContributor[];
+}
+
+export interface PrepPackProductRow {
+  key: string;
+  productName: string;
+  category: ProductCategory;
+  isCustomBox: boolean;
+  egglessMode: EgglessMode;
+  totalToPack: number;
+  totalSeason: number;
+  sizes: PrepPackSizeRow[];
+}
+
+export interface PrepContainerTotal {
+  bucket: PrepContainerBucket;
+  bucketLabel: string;
+  sizeLabel: string;
+  toPack: number;
+  seasonTotal: number;
+}
+
+export interface PrepPacksResult {
+  packGroups: PrepPackProductRow[];
+  containerTotals: PrepContainerTotal[];
+}
+
+interface PackLineIdentity {
+  productKey: string;
+  productName: string;
+  category: ProductCategory;
+  isCustomBox: boolean;
+  rowEgglessMode: EgglessMode;
+  productSortOrder: number;
+  sizeLabel: string;
+  variantSortOrder: number;
+}
+
+interface MutablePackSize {
+  key: string;
+  sizeLabel: string;
+  variantSortOrder: number;
+  toPack: number;
+  overdue: number;
+  regularToPack: number;
+  egglessToPack: number;
+  mixedToPack: number;
+  orderIdsToPack: Set<number>;
+  seasonTotal: number;
+  seasonOrderIds: Set<number>;
+  contributors: Map<string, PrepPackContributor>;
+}
+
+interface MutablePackProduct {
+  key: string;
+  productName: string;
+  category: ProductCategory;
+  isCustomBox: boolean;
+  egglessMode: EgglessMode;
+  productSortOrder: number;
+  sizes: Map<string, MutablePackSize>;
+}
+
+interface MutableContainerTotal {
+  bucket: PrepContainerBucket;
+  sizeLabel: string;
+  minSortOrder: number;
+  toPack: number;
+  seasonTotal: number;
+}
+
+const mapCategoryToContainerBucket = (
+  category: ProductCategory
+): PrepContainerBucket => {
+  if (category === "sweet" || category === "chocolate") {
+    return "sweets_chocolates";
+  }
+
+  return category;
+};
+
+const resolveNonEmptyLabel = (
+  primary: string | null,
+  fallback: string,
+  defaultLabel: string
+): string => {
+  if (primary !== null && primary.trim().length > 0) {
+    return primary.trim();
+  }
+
+  if (fallback.length > 0) {
+    return fallback;
+  }
+
+  return defaultLabel;
+};
+
+const normalizeMenuBoxProductName = (raw: string): string => {
+  const normalized = raw
+    .replaceAll(MENU_BOX_EGGLESS_RE, "")
+    .replaceAll(MULTI_SPACE_RE, " ")
+    .trim();
+
+  return normalized.length > 0 ? normalized : "Assorted Box";
+};
+
+const getPackLineIdentity = (line: PrepPackLineInput): PackLineIdentity => {
+  const snapshotTrimmed = line.nameSnapshot.trim();
+  const isBoxProduct = line.productCategory === "box" || line.isCustomBox;
+
+  if (isBoxProduct) {
+    if (line.isCustomBox && line.variantId === null) {
+      const productName =
+        snapshotTrimmed.length > 0 ? snapshotTrimmed : "Custom Box";
+
+      return {
+        productKey: `box:custom:${productName}`,
+        productName,
+        category: "box",
+        isCustomBox: true,
+        rowEgglessMode: "regular",
+        productSortOrder: Number.MAX_SAFE_INTEGER,
+        sizeLabel: "Custom",
+        variantSortOrder: Number.MAX_SAFE_INTEGER,
+      };
+    }
+
+    const rawProductName =
+      line.productName !== null && line.productName.trim().length > 0
+        ? line.productName
+        : snapshotTrimmed;
+
+    const productName = normalizeMenuBoxProductName(rawProductName);
+
+    const sizeLabel =
+      line.variantLabel !== null && line.variantLabel.trim().length > 0
+        ? line.variantLabel.trim()
+        : "Standard";
+
+    return {
+      productKey: `box:menu:${productName}`,
+      productName,
+      category: "box",
+      isCustomBox: false,
+      rowEgglessMode: "regular",
+      productSortOrder: line.productSortOrder ?? Number.MAX_SAFE_INTEGER,
+      sizeLabel,
+      variantSortOrder: line.variantSortOrder ?? Number.MAX_SAFE_INTEGER,
+    };
+  }
+
+  if (line.variantId === null) {
+    const productName =
+      snapshotTrimmed.length > 0 ? snapshotTrimmed : "Custom item";
+
+    return {
+      productKey: `other:${productName}:${line.egglessMode}`,
+      productName,
+      category: "other",
+      isCustomBox: false,
+      rowEgglessMode: line.egglessMode,
+      productSortOrder: Number.MAX_SAFE_INTEGER,
+      sizeLabel: "Custom",
+      variantSortOrder: Number.MAX_SAFE_INTEGER,
+    };
+  }
+
+  const category = line.productCategory ?? "other";
+
+  const productName = resolveNonEmptyLabel(
+    line.productName,
+    snapshotTrimmed,
+    "Item"
+  );
+
+  const sizeLabel = resolveNonEmptyLabel(line.variantLabel, "", "Standard");
+
+  return {
+    productKey: `${category}:${productName}:${line.egglessMode}`,
+    productName,
+    category,
+    isCustomBox: false,
+    rowEgglessMode: line.egglessMode,
+    productSortOrder: line.productSortOrder ?? Number.MAX_SAFE_INTEGER,
+    sizeLabel,
+    variantSortOrder: line.variantSortOrder ?? Number.MAX_SAFE_INTEGER,
+  };
+};
+
+const addPackContributor = (
+  contributors: Map<string, PrepPackContributor>,
+  line: PrepPackLineInput
+): void => {
+  const key = `${line.orderId}::${line.dueOn}`;
+  const regularDelta = line.egglessMode === "regular" ? line.quantity : 0;
+  const egglessDelta = line.egglessMode === "eggless" ? line.quantity : 0;
+  const mixedDelta = line.egglessMode === "mixed" ? line.quantity : 0;
+  const existing = contributors.get(key);
+
+  if (existing === undefined) {
+    contributors.set(key, {
+      orderId: line.orderId,
+      orderNo: line.orderNo,
+      customerName: line.customerName,
+      dueOn: line.dueOn,
+      quantity: line.quantity,
+      regularQuantity: regularDelta,
+      egglessQuantity: egglessDelta,
+      mixedQuantity: mixedDelta,
+    });
+
+    return;
+  }
+
+  existing.quantity = addSafeInteger(existing.quantity, line.quantity);
+  existing.regularQuantity = addSafeInteger(
+    existing.regularQuantity,
+    regularDelta
+  );
+  existing.egglessQuantity = addSafeInteger(
+    existing.egglessQuantity,
+    egglessDelta
+  );
+  existing.mixedQuantity = addSafeInteger(existing.mixedQuantity, mixedDelta);
+};
+
+const compareMutablePackProducts = (
+  left: MutablePackProduct,
+  right: MutablePackProduct
+): number => {
+  const leftCat =
+    PRODUCT_CATEGORY_ORDER.get(left.category) ?? Number.MAX_SAFE_INTEGER;
+
+  const rightCat =
+    PRODUCT_CATEGORY_ORDER.get(right.category) ?? Number.MAX_SAFE_INTEGER;
+
+  if (leftCat !== rightCat) {
+    return leftCat - rightCat;
+  }
+
+  if (left.productSortOrder !== right.productSortOrder) {
+    return left.productSortOrder - right.productSortOrder;
+  }
+
+  const nameCompare = left.productName.localeCompare(right.productName);
+
+  if (nameCompare !== 0) {
+    return nameCompare;
+  }
+
+  return (
+    EGGLESS_MODE_ORDER[left.egglessMode] - EGGLESS_MODE_ORDER[right.egglessMode]
+  );
+};
+
+const compareMutablePackSizes = (
+  left: MutablePackSize,
+  right: MutablePackSize
+): number => {
+  if (left.variantSortOrder !== right.variantSortOrder) {
+    return left.variantSortOrder - right.variantSortOrder;
+  }
+
+  return left.sizeLabel.localeCompare(right.sizeLabel);
+};
+
+const compareMutableContainerTotals = (
+  left: MutableContainerTotal,
+  right: MutableContainerTotal
+): number => {
+  const leftBucket =
+    CONTAINER_BUCKET_ORDER.get(left.bucket) ?? Number.MAX_SAFE_INTEGER;
+
+  const rightBucket =
+    CONTAINER_BUCKET_ORDER.get(right.bucket) ?? Number.MAX_SAFE_INTEGER;
+
+  if (leftBucket !== rightBucket) {
+    return leftBucket - rightBucket;
+  }
+
+  if (left.minSortOrder !== right.minSortOrder) {
+    return left.minSortOrder - right.minSortOrder;
+  }
+
+  return left.sizeLabel.localeCompare(right.sizeLabel);
+};
+
+/**
+ * Computes per-product, per-size pack counts and aggregate container totals
+ * for the Prep "By pack" view.
+ */
+export const computePrepPacks = (
+  lines: readonly PrepPackLineInput[],
+  range: PrepRange,
+  activeSeasonId: number | null
+): PrepPacksResult => {
+  if (range.from > range.to) {
+    throw new RangeError("Prep range start date must be on or before end date");
+  }
+
+  const productsByKey = new Map<string, MutablePackProduct>();
+  const containersByKey = new Map<string, MutableContainerTotal>();
+
+  const getOrCreateProduct = (
+    identity: PackLineIdentity
+  ): MutablePackProduct => {
+    const existing = productsByKey.get(identity.productKey);
+
+    if (existing !== undefined) {
+      if (identity.productSortOrder < existing.productSortOrder) {
+        existing.productSortOrder = identity.productSortOrder;
+      }
+
+      return existing;
+    }
+
+    const created: MutablePackProduct = {
+      key: identity.productKey,
+      productName: identity.productName,
+      category: identity.category,
+      isCustomBox: identity.isCustomBox,
+      egglessMode: identity.rowEgglessMode,
+      productSortOrder: identity.productSortOrder,
+      sizes: new Map<string, MutablePackSize>(),
+    };
+
+    productsByKey.set(identity.productKey, created);
+
+    return created;
+  };
+
+  const getOrCreateSize = (
+    product: MutablePackProduct,
+    identity: PackLineIdentity
+  ): MutablePackSize => {
+    const sizeKey = `${product.key}::${identity.sizeLabel}`;
+    const existing = product.sizes.get(sizeKey);
+
+    if (existing !== undefined) {
+      if (identity.variantSortOrder < existing.variantSortOrder) {
+        existing.variantSortOrder = identity.variantSortOrder;
+      }
+
+      return existing;
+    }
+
+    const created: MutablePackSize = {
+      key: sizeKey,
+      sizeLabel: identity.sizeLabel,
+      variantSortOrder: identity.variantSortOrder,
+      toPack: 0,
+      overdue: 0,
+      regularToPack: 0,
+      egglessToPack: 0,
+      mixedToPack: 0,
+      orderIdsToPack: new Set<number>(),
+      seasonTotal: 0,
+      seasonOrderIds: new Set<number>(),
+      contributors: new Map<string, PrepPackContributor>(),
+    };
+
+    product.sizes.set(sizeKey, created);
+
+    return created;
+  };
+
+  const getOrCreateContainer = (
+    bucket: PrepContainerBucket,
+    sizeLabel: string,
+    sortOrder: number
+  ): MutableContainerTotal => {
+    const key = `${bucket}::${sizeLabel}`;
+    const existing = containersByKey.get(key);
+
+    if (existing !== undefined) {
+      if (sortOrder < existing.minSortOrder) {
+        existing.minSortOrder = sortOrder;
+      }
+
+      return existing;
+    }
+
+    const created: MutableContainerTotal = {
+      bucket,
+      sizeLabel,
+      minSortOrder: sortOrder,
+      toPack: 0,
+      seasonTotal: 0,
+    };
+
+    containersByKey.set(key, created);
+
+    return created;
+  };
+
+  for (const line of lines) {
+    if (line.orderStatus === "cancelled" || line.quantity <= 0) {
+      continue;
+    }
+
+    const inSeasonScope =
+      activeSeasonId === null || line.seasonId === activeSeasonId;
+
+    const isOpenUnpackedInRange =
+      line.orderStatus === "open" && !line.isPacked && line.dueOn <= range.to;
+
+    if (!isOpenUnpackedInRange && !inSeasonScope) {
+      continue;
+    }
+
+    const identity = getPackLineIdentity(line);
+    const product = getOrCreateProduct(identity);
+    const size = getOrCreateSize(product, identity);
+    const bucket = mapCategoryToContainerBucket(identity.category);
+
+    const container = getOrCreateContainer(
+      bucket,
+      identity.sizeLabel,
+      identity.variantSortOrder
+    );
+
+    if (inSeasonScope) {
+      size.seasonTotal = addSafeInteger(size.seasonTotal, line.quantity);
+      size.seasonOrderIds.add(line.orderId);
+      container.seasonTotal = addSafeInteger(
+        container.seasonTotal,
+        line.quantity
+      );
+    }
+
+    if (!isOpenUnpackedInRange) {
+      continue;
+    }
+
+    size.toPack = addSafeInteger(size.toPack, line.quantity);
+    size.orderIdsToPack.add(line.orderId);
+    container.toPack = addSafeInteger(container.toPack, line.quantity);
+
+    if (line.dueOn < range.from) {
+      size.overdue = addSafeInteger(size.overdue, line.quantity);
+    }
+
+    if (line.egglessMode === "eggless") {
+      size.egglessToPack = addSafeInteger(size.egglessToPack, line.quantity);
+    } else if (line.egglessMode === "mixed") {
+      size.mixedToPack = addSafeInteger(size.mixedToPack, line.quantity);
+    } else {
+      size.regularToPack = addSafeInteger(size.regularToPack, line.quantity);
+    }
+
+    addPackContributor(size.contributors, line);
+  }
+
+  const sortedProducts = [...productsByKey.values()].toSorted(
+    compareMutablePackProducts
+  );
+
+  const packGroups: PrepPackProductRow[] = [];
+
+  for (const product of sortedProducts) {
+    const sortedSizes = [...product.sizes.values()].toSorted(
+      compareMutablePackSizes
+    );
+
+    const sizes: PrepPackSizeRow[] = [];
+    let totalToPack = 0;
+    let totalSeason = 0;
+
+    for (const size of sortedSizes) {
+      if (size.toPack === 0 && size.seasonTotal === 0) {
+        continue;
+      }
+
+      totalToPack = addSafeInteger(totalToPack, size.toPack);
+      totalSeason = addSafeInteger(totalSeason, size.seasonTotal);
+
+      sizes.push({
+        key: size.key,
+        sizeLabel: size.sizeLabel,
+        toPack: size.toPack,
+        overdue: size.overdue,
+        orderCount: size.orderIdsToPack.size,
+        regularToPack: size.regularToPack,
+        egglessToPack: size.egglessToPack,
+        mixedToPack: size.mixedToPack,
+        seasonTotal: size.seasonTotal,
+        seasonOrderCount: size.seasonOrderIds.size,
+        contributors: sortByDueOnThenOrder(size.contributors.values()),
+      });
+    }
+
+    if (sizes.length === 0) {
+      continue;
+    }
+
+    packGroups.push({
+      key: product.key,
+      productName: product.productName,
+      category: product.category,
+      isCustomBox: product.isCustomBox,
+      egglessMode: product.egglessMode,
+      totalToPack,
+      totalSeason,
+      sizes,
+    });
+  }
+
+  const containerTotals: PrepContainerTotal[] = [...containersByKey.values()]
+    .filter((entry) => entry.toPack > 0 || entry.seasonTotal > 0)
+    .toSorted(compareMutableContainerTotals)
+    .map((entry) => ({
+      bucket: entry.bucket,
+      bucketLabel: PREP_CONTAINER_BUCKET_LABELS[entry.bucket],
+      sizeLabel: entry.sizeLabel,
+      toPack: entry.toPack,
+      seasonTotal: entry.seasonTotal,
+    }));
+
+  return {
+    packGroups,
+    containerTotals,
+  };
 };
