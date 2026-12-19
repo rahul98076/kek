@@ -1,13 +1,17 @@
 import { describe, expect, it } from "bun:test";
 
+import { adjustStockSchema, convertStockSchema, logBatchSchema } from "./stock";
 import {
   canPerformOrderAction,
+  checkLargeGramEntry,
   computeLineStockNeeds,
   computeStockOnHand,
   findPackedLinesToUnpack,
+  getLargeWeightWarning,
   getOrderEditLocks,
   groupMovementsByKolkataDay,
   hasLineStockFootprintChanged,
+  isLargeGramOnHand,
   parseStockQuantityInput,
   summarizeStockHistory,
   toKolkataIsoDate,
@@ -435,5 +439,101 @@ describe("toKolkataIsoDate and groupMovementsByKolkataDay", () => {
         items: [{ id: 1, createdAt: justBeforeIstMidnight }],
       },
     ]);
+  });
+});
+
+describe("kg/g safety checks and stock schemas", () => {
+  it("blocks gram entries over 100 kg unless confirmLarge is true", () => {
+    expect(checkLargeGramEntry("g", 100_000).ok).toBe(true);
+    expect(checkLargeGramEntry("g", -100_000).ok).toBe(true);
+
+    const rejected = checkLargeGramEntry("g", 150_000);
+    expect(rejected.ok).toBe(false);
+
+    const rejectedNegative = checkLargeGramEntry("g", -2_250_000);
+    expect(rejectedNegative.ok).toBe(false);
+
+    expect(checkLargeGramEntry("g", 2_250_000, true).ok).toBe(true);
+    expect(checkLargeGramEntry("g", -150_000, true).ok).toBe(true);
+    expect(checkLargeGramEntry("pc", 500_000).ok).toBe(true);
+  });
+
+  it("flags gram on-hand quantities of 100 kg or more", () => {
+    expect(isLargeGramOnHand("g", 99_999)).toBe(false);
+    expect(isLargeGramOnHand("g", 100_000)).toBe(true);
+    expect(isLargeGramOnHand("g", 2_250_000)).toBe(true);
+    expect(isLargeGramOnHand("g", -150_000)).toBe(true);
+    expect(isLargeGramOnHand("pc", 200_000)).toBe(false);
+  });
+
+  it("returns kg-to-g warning for kg inputs >= 100 and over-limit warning for g inputs > 100 kg", () => {
+    expect(
+      getLargeWeightWarning("g", "kg", { ok: true, value: 99_999 })
+    ).toBeNull();
+    expect(
+      getLargeWeightWarning("g", "kg", { ok: true, value: 100_000 })
+    ).toEqual({
+      kind: "kg_maybe_grams",
+      grams: 100_000,
+      kgDisplay: "100",
+      suggestedGrams: 100,
+    });
+    expect(
+      getLargeWeightWarning("g", "kg", { ok: true, value: 2_250_000 })
+    ).toEqual({
+      kind: "kg_maybe_grams",
+      grams: 2_250_000,
+      kgDisplay: "2,250",
+      suggestedGrams: 2250,
+    });
+    expect(
+      getLargeWeightWarning("g", "kg", { ok: true, value: 150_500 })
+    ).toEqual({
+      kind: "kg_maybe_grams",
+      grams: 150_500,
+      kgDisplay: "150.5",
+      suggestedGrams: null,
+    });
+    expect(
+      getLargeWeightWarning("g", "g", { ok: true, value: 100_000 })
+    ).toBeNull();
+    expect(
+      getLargeWeightWarning("g", "g", { ok: true, value: 150_000 })
+    ).toEqual({
+      kind: "grams_over_limit",
+      grams: 150_000,
+      kgDisplay: "150",
+      suggestedGrams: null,
+    });
+    expect(
+      getLargeWeightWarning("pc", "kg", { ok: true, value: 2_250_000 })
+    ).toBeNull();
+  });
+
+  it("accepts optional confirmLarge on batch, adjust, and convert schemas", () => {
+    expect(
+      logBatchSchema.parse({
+        stockItemId: 1,
+        quantity: 2_250_000,
+        confirmLarge: true,
+      }).confirmLarge
+    ).toBe(true);
+    expect(
+      adjustStockSchema.parse({
+        stockItemId: 1,
+        delta: -150_000,
+        note: "Fix mistake",
+        confirmLarge: true,
+      }).confirmLarge
+    ).toBe(true);
+    expect(
+      convertStockSchema.parse({
+        fromStockItemId: 1,
+        fromQuantity: 150_000,
+        toStockItemId: 2,
+        toQuantity: 150_000,
+        confirmLarge: true,
+      }).confirmLarge
+    ).toBe(true);
   });
 });

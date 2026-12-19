@@ -33,6 +33,7 @@ import { MOVEMENT_REASON_LABELS, STOCK_GROUP_LABELS } from "@/lib/labels";
 import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
 import { MOVEMENT_REASONS, STOCK_GROUPS } from "../../../shared/domain";
+import { isLargeGramOnHand } from "../../../shared/stock-logic";
 import { BatchesLogTab } from "./batches-log-tab";
 import {
   AdjustStockDialog,
@@ -157,6 +158,7 @@ const OnHandTabContent = ({
               <CardContent className="divide-border divide-y">
                 {section.items.map((item) => {
                   const isNegative = item.onHand < 0;
+                  const isVeryLarge = isLargeGramOnHand(item.unit, item.onHand);
 
                   let qtyClass = "text-foreground font-semibold";
 
@@ -197,6 +199,14 @@ const OnHandTabContent = ({
                                 className="border-red-300 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-200"
                               >
                                 Negative
+                              </Badge>
+                            ) : null}
+                            {isVeryLarge ? (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+                              >
+                                Check: very large
                               </Badge>
                             ) : null}
                             <HistoryIcon className="text-muted-foreground/60 group-hover:text-foreground size-3.5 shrink-0 transition-colors" />

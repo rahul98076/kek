@@ -1,7 +1,12 @@
 import type { DerivedOrderStatus, MovementReason, StockUnit } from "./domain";
+import { formatQuantity } from "./format";
 import { todayInKolkata } from "./order-logic";
 
 export type WeightInputUnit = "g" | "kg";
+
+export const LARGE_GRAM_ENTRY_LIMIT = 100_000;
+export const LARGE_KG_WARNING_THRESHOLD = 100;
+export const LARGE_ON_HAND_GRAM_THRESHOLD = 100_000;
 
 const INTEGER_INPUT_RE = /^(?<sign>[+-])?(?<digits>\d+)$/u;
 
@@ -388,6 +393,88 @@ export const parseStockQuantityInput = (
   }
 
   return { ok: true, value: sign * magnitude };
+};
+
+export type LargeGramCheckResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Rejects single gram entries over 100 kg (100,000 g) unless `confirmLarge` is true.
+ */
+export const checkLargeGramEntry = (
+  unit: StockUnit,
+  amount: number,
+  confirmLarge?: boolean
+): LargeGramCheckResult => {
+  if (
+    unit !== "g" ||
+    confirmLarge === true ||
+    Math.abs(amount) <= LARGE_GRAM_ENTRY_LIMIT
+  ) {
+    return { ok: true };
+  }
+
+  return {
+    ok: false,
+    error: `Entry of ${formatQuantity(amount, "g")} is over 100 kg. Check whether you meant grams, or confirm to save.`,
+  };
+};
+
+/**
+ * Returns true when a gram stock item has 100 kg or more on hand (by magnitude).
+ */
+export const isLargeGramOnHand = (unit: StockUnit, onHand: number): boolean =>
+  unit === "g" && Math.abs(onHand) >= LARGE_ON_HAND_GRAM_THRESHOLD;
+
+export type LargeWeightWarningKind = "kg_maybe_grams" | "grams_over_limit";
+
+export interface LargeWeightWarning {
+  kind: LargeWeightWarningKind;
+  grams: number;
+  kgDisplay: string;
+  suggestedGrams: number | null;
+}
+
+const largeWeightNumberFormatter = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 3,
+});
+
+/**
+ * Evaluates whether a parsed stock entry needs an inline confirmation warning.
+ * - In kg mode: warns whenever |kg| >= 100 (|grams| >= 100,000 g), offering a one-tap switch to g.
+ * - In g mode: warns whenever |grams| > 100,000 g so legitimate large entries can confirm explicitly.
+ */
+export const getLargeWeightWarning = (
+  itemUnit: StockUnit | undefined,
+  weightUnit: WeightInputUnit,
+  parsed: ParsedStockQuantity | null
+): LargeWeightWarning | null => {
+  if (itemUnit !== "g" || parsed === null || !parsed.ok) {
+    return null;
+  }
+
+  const grams = parsed.value;
+  const absGrams = Math.abs(grams);
+
+  if (weightUnit === "kg" && absGrams >= LARGE_KG_WARNING_THRESHOLD * 1000) {
+    return {
+      kind: "kg_maybe_grams",
+      grams,
+      kgDisplay: largeWeightNumberFormatter.format(grams / 1000),
+      suggestedGrams: grams % 1000 === 0 ? grams / 1000 : null,
+    };
+  }
+
+  if (weightUnit === "g" && absGrams > LARGE_GRAM_ENTRY_LIMIT) {
+    return {
+      kind: "grams_over_limit",
+      grams,
+      kgDisplay: largeWeightNumberFormatter.format(grams / 1000),
+      suggestedGrams: null,
+    };
+  }
+
+  return null;
 };
 
 export interface StockHistorySummary {

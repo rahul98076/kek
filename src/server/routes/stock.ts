@@ -10,6 +10,7 @@ import {
   convertStockSchema,
   logBatchSchema,
 } from "../../shared/stock";
+import { checkLargeGramEntry } from "../../shared/stock-logic";
 import type { Db } from "../db/client";
 import { stockItems, stockMovements } from "../db/schema";
 import { jsonValidator, parseId } from "../lib/http";
@@ -246,7 +247,11 @@ export const createStockRoutes = (getDb: () => Db) =>
       const result = db.transaction(
         (tx) => {
           const item = tx
-            .select({ id: stockItems.id, name: stockItems.name })
+            .select({
+              id: stockItems.id,
+              name: stockItems.name,
+              unit: stockItems.unit,
+            })
             .from(stockItems)
             .where(eq(stockItems.id, body.stockItemId))
             .get();
@@ -256,6 +261,20 @@ export const createStockRoutes = (getDb: () => Db) =>
               ok: false as const,
               status: 404 as const,
               error: "Stock item not found",
+            };
+          }
+
+          const largeCheck = checkLargeGramEntry(
+            item.unit,
+            body.quantity,
+            body.confirmLarge
+          );
+
+          if (!largeCheck.ok) {
+            return {
+              ok: false as const,
+              status: 400 as const,
+              error: largeCheck.error,
             };
           }
 
@@ -298,7 +317,7 @@ export const createStockRoutes = (getDb: () => Db) =>
       const result = db.transaction(
         (tx) => {
           const item = tx
-            .select({ id: stockItems.id })
+            .select({ id: stockItems.id, unit: stockItems.unit })
             .from(stockItems)
             .where(eq(stockItems.id, body.stockItemId))
             .get();
@@ -308,6 +327,20 @@ export const createStockRoutes = (getDb: () => Db) =>
               ok: false as const,
               status: 404 as const,
               error: "Stock item not found",
+            };
+          }
+
+          const largeCheck = checkLargeGramEntry(
+            item.unit,
+            body.delta,
+            body.confirmLarge
+          );
+
+          if (!largeCheck.ok) {
+            return {
+              ok: false as const,
+              status: 400 as const,
+              error: largeCheck.error,
             };
           }
 
@@ -382,6 +415,34 @@ export const createStockRoutes = (getDb: () => Db) =>
               ok: false as const,
               status: 404 as const,
               error: "Target stock item not found",
+            };
+          }
+
+          const fromLargeCheck = checkLargeGramEntry(
+            fromItem.unit,
+            body.fromQuantity,
+            body.confirmLarge
+          );
+
+          if (!fromLargeCheck.ok) {
+            return {
+              ok: false as const,
+              status: 400 as const,
+              error: fromLargeCheck.error,
+            };
+          }
+
+          const toLargeCheck = checkLargeGramEntry(
+            toItem.unit,
+            body.toQuantity,
+            body.confirmLarge
+          );
+
+          if (!toLargeCheck.ok) {
+            return {
+              ok: false as const,
+              status: 400 as const,
+              error: toLargeCheck.error,
             };
           }
 

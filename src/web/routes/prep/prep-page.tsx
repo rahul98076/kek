@@ -32,6 +32,7 @@ import {
   collectDayOverviewOrders,
   computePrepRunningTotals,
 } from "../../../shared/prep";
+import { isLargeGramOnHand } from "../../../shared/stock-logic";
 import { PrepBoxesCard } from "./prep-boxes-card";
 import { PrepByDayView } from "./prep-by-day-view";
 import type { PrepByDayCellSelection } from "./prep-by-day-view";
@@ -434,6 +435,12 @@ const DesktopPrepTable = ({
 
               {section.rows.map((row) => {
                 const isNegativeStock = row.inStock < 0;
+
+                const isVeryLargeStock = isLargeGramOnHand(
+                  row.unit,
+                  row.inStock
+                );
+
                 const needsWork = row.toMake > 0;
 
                 return (
@@ -568,6 +575,14 @@ const DesktopPrepTable = ({
                             Treated as 0
                           </span>
                         ) : null}
+                        {isVeryLargeStock ? (
+                          <Badge
+                            variant="outline"
+                            className="mt-1 h-4 border-amber-300 bg-amber-50 px-1.5 font-sans text-[10px] font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200 print:border-black print:bg-white print:text-black"
+                          >
+                            Check: very large
+                          </Badge>
+                        ) : null}
                       </div>
                     </td>
 
@@ -612,6 +627,7 @@ const MobilePrepCard = ({
 
   const hasBreakdown = row.overdue > 0 || dayEntries.length > 0;
   const isNegativeStock = row.inStock < 0;
+  const isVeryLargeStock = isLargeGramOnHand(row.unit, row.inStock);
   const needsWork = row.toMake > 0;
 
   return (
@@ -661,6 +677,16 @@ const MobilePrepCard = ({
             </div>
             {isNegativeStock ? (
               <div className="text-destructive text-[10px]">Treated as 0</div>
+            ) : null}
+            {isVeryLargeStock ? (
+              <div className="mt-1">
+                <Badge
+                  variant="outline"
+                  className="h-4 border-amber-300 bg-amber-50 px-1 text-[10px] font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
+                >
+                  Check: very large
+                </Badge>
+              </div>
             ) : null}
           </div>
 

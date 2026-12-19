@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
+import { AlertTriangleIcon, CheckIcon } from "lucide-react";
 import { useState } from "react";
 import type * as React from "react";
+import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -21,11 +23,200 @@ import { STOCK_GROUP_LABELS } from "@/lib/labels";
 import { ErrorBanner, NativeSelect } from "@/routes/menu/form-controls";
 
 import { STOCK_GROUPS } from "../../../shared/domain";
-import { parseStockQuantityInput } from "../../../shared/stock-logic";
+import {
+  getLargeWeightWarning,
+  parseStockQuantityInput,
+} from "../../../shared/stock-logic";
 import type {
+  LargeWeightWarning,
   ParsedStockQuantity,
   WeightInputUnit,
 } from "../../../shared/stock-logic";
+
+const BATCH_UNIT_STORAGE_KEY = "kek-batch-weight-units";
+
+const storedBatchUnitsSchema = z.record(z.string(), z.enum(["g", "kg"]));
+
+type StoredBatchUnits = z.infer<typeof storedBatchUnitsSchema>;
+
+const readStoredBatchUnits = (): StoredBatchUnits => {
+  try {
+    const raw = window.localStorage.getItem(BATCH_UNIT_STORAGE_KEY);
+
+    if (raw === null) {
+      return {};
+    }
+
+    const parsed = storedBatchUnitsSchema.safeParse(JSON.parse(raw));
+
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
+};
+
+const readStoredBatchUnit = (stockItemId: string): WeightInputUnit => {
+  if (stockItemId.length === 0) {
+    return "kg";
+  }
+
+  return readStoredBatchUnits()[stockItemId] ?? "kg";
+};
+
+const writeStoredBatchUnit = (
+  stockItemId: string,
+  unit: WeightInputUnit
+): void => {
+  if (stockItemId.length === 0) {
+    return;
+  }
+
+  try {
+    const existing = readStoredBatchUnits();
+    existing[stockItemId] = unit;
+    window.localStorage.setItem(
+      BATCH_UNIT_STORAGE_KEY,
+      JSON.stringify(existing)
+    );
+  } catch {
+    // Ignore storage write errors in restricted browsing contexts.
+  }
+};
+
+const makeLargeConfirmKey = (
+  stockItemId: string,
+  weightUnit: WeightInputUnit,
+  warning: LargeWeightWarning | null
+): string | null =>
+  warning === null ? null : `${stockItemId}:${weightUnit}:${warning.grams}`;
+
+const useLargeWeightConfirm = (
+  stockItemId: string,
+  itemUnit: StockOnHandItem["unit"] | undefined,
+  weightUnit: WeightInputUnit,
+  parsed: ParsedStockQuantity | null
+) => {
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
+  const warning = getLargeWeightWarning(itemUnit, weightUnit, parsed);
+  const activeKey = makeLargeConfirmKey(stockItemId, weightUnit, warning);
+  const confirmed = activeKey !== null && confirmedKey === activeKey;
+
+  return {
+    warning,
+    confirmed,
+    blocked: warning !== null && !confirmed,
+    confirm: () => {
+      setConfirmedKey(activeKey);
+    },
+    reset: () => {
+      setConfirmedKey(null);
+    },
+  };
+};
+
+const validateConvertPayload = (input: {
+  fromStockItemId: string;
+  toStockItemId: string;
+  fromItem: StockOnHandItem | undefined;
+  toItem: StockOnHandItem | undefined;
+  fromParsed: ParsedStockQuantity | null;
+  toParsed: ParsedStockQuantity | null;
+}) => {
+  const fromId = Number(input.fromStockItemId);
+  const toId = Number(input.toStockItemId);
+
+  if (
+    !Number.isInteger(fromId) ||
+    fromId <= 0 ||
+    input.fromItem === undefined ||
+    input.fromParsed === null
+  ) {
+    throw new Error("Select a source stock item");
+  }
+
+  if (
+    !Number.isInteger(toId) ||
+    toId <= 0 ||
+    input.toItem === undefined ||
+    input.toParsed === null
+  ) {
+    throw new Error("Select a target stock item");
+  }
+
+  if (fromId === toId) {
+    throw new Error("Source and target stock items must be different");
+  }
+
+  if (!input.fromParsed.ok) {
+    throw new Error(`Source quantity: ${input.fromParsed.error}`);
+  }
+
+  if (!input.toParsed.ok) {
+    throw new Error(`Target quantity: ${input.toParsed.error}`);
+  }
+
+  return {
+    fromId,
+    toId,
+    fromQuantity: input.fromParsed.value,
+    toQuantity: input.toParsed.value,
+  };
+};
+
+const LargeWeightWarningBanner = ({
+  warning,
+  confirmed,
+  onUseGrams,
+  onConfirmKg,
+}: {
+  warning: LargeWeightWarning | null;
+  confirmed: boolean;
+  onUseGrams: () => void;
+  onConfirmKg: () => void;
+}) => {
+  if (warning === null) {
+    return null;
+  }
+
+  if (confirmed) {
+    return (
+      <output className="border-border bg-muted/50 text-foreground flex items-center gap-2 rounded-md border px-3 py-2 text-xs">
+        <CheckIcon className="text-primary size-3.5 shrink-0" />
+        <span>Confirmed: {warning.kgDisplay} kg.</span>
+      </output>
+    );
+  }
+
+  let warningMessage = `That is ${warning.kgDisplay} kg. Confirm this large entry before saving.`;
+
+  if (warning.kind === "kg_maybe_grams") {
+    warningMessage =
+      warning.suggestedGrams === null
+        ? `That is ${warning.kgDisplay} kg. If you meant grams, switch to g and enter a whole number.`
+        : `That is ${warning.kgDisplay} kg. Did you mean ${warning.kgDisplay} g?`;
+  }
+
+  return (
+    <output className="block space-y-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 dark:border-amber-600/50 dark:bg-amber-950/40 dark:text-amber-100">
+      <div className="flex items-start gap-2 font-medium">
+        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
+        <span>{warningMessage}</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {warning.kind === "kg_maybe_grams" ? (
+          <Button type="button" size="sm" onClick={onUseGrams}>
+            {warning.suggestedGrams === null
+              ? "Switch to g"
+              : `Use ${warning.kgDisplay} g`}
+          </Button>
+        ) : null}
+        <Button type="button" size="sm" variant="outline" onClick={onConfirmKg}>
+          Yes, {warning.kgDisplay} kg is right
+        </Button>
+      </div>
+    </output>
+  );
+};
 
 const StockItemOptions = ({
   items,
@@ -212,14 +403,21 @@ export const LogBatchDialog = ({
     items[0]?.id ??
     0;
 
-  const [stockItemId, setStockItemId] = useState(
-    initialId > 0 ? String(initialId) : ""
+  const initialIdString = initialId > 0 ? String(initialId) : "";
+
+  const [stockItemId, setStockItemId] = useState(initialIdString);
+
+  const [weightUnit, setWeightUnit] = useState<WeightInputUnit>(() =>
+    readStoredBatchUnit(initialIdString)
   );
 
-  const [weightUnit, setWeightUnit] = useState<WeightInputUnit>("kg");
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const [confirmedLargeKey, setConfirmedLargeKey] = useState<string | null>(
+    null
+  );
 
   const selectedItem = items.find((item) => String(item.id) === stockItemId);
 
@@ -227,6 +425,23 @@ export const LogBatchDialog = ({
     selectedItem === undefined
       ? null
       : parseStockQuantityInput(quantity, selectedItem.unit, weightUnit);
+
+  const largeWarning = getLargeWeightWarning(
+    selectedItem?.unit,
+    weightUnit,
+    parsedResult
+  );
+
+  const activeLargeKey = makeLargeConfirmKey(
+    stockItemId,
+    weightUnit,
+    largeWarning
+  );
+
+  const isLargeConfirmed =
+    activeLargeKey !== null && confirmedLargeKey === activeLargeKey;
+
+  const isBlockedByLargeWarning = largeWarning !== null && !isLargeConfirmed;
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -250,6 +465,7 @@ export const LogBatchDialog = ({
           stockItemId: parsedId,
           quantity: parsedResult.value,
           note: note.trim() || null,
+          confirmLarge: isLargeConfirmed ? true : undefined,
         },
       });
 
@@ -260,6 +476,10 @@ export const LogBatchDialog = ({
       return await res.json();
     },
     onSuccess: async () => {
+      if (selectedItem?.unit === "g") {
+        writeStoredBatchUnit(stockItemId, weightUnit);
+      }
+
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: stockQueryKeys.all }),
         queryClient.invalidateQueries({ queryKey: prepQueryKeys.all }),
@@ -273,6 +493,11 @@ export const LogBatchDialog = ({
 
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (isBlockedByLargeWarning) {
+      return;
+    }
+
     setError(null);
     mutation.mutate();
   };
@@ -302,7 +527,10 @@ export const LogBatchDialog = ({
               id="batch-stock-item"
               value={stockItemId}
               onChange={(event) => {
-                setStockItemId(event.target.value);
+                const nextId = event.target.value;
+                setStockItemId(nextId);
+                setWeightUnit(readStoredBatchUnit(nextId));
+                setConfirmedLargeKey(null);
               }}
               required
             >
@@ -316,11 +544,39 @@ export const LogBatchDialog = ({
             toggleAriaLabel="Batch weight unit"
             selectedItem={selectedItem}
             weightUnit={weightUnit}
-            onWeightUnitChange={setWeightUnit}
+            onWeightUnitChange={(nextUnit) => {
+              setWeightUnit(nextUnit);
+              writeStoredBatchUnit(stockItemId, nextUnit);
+              setConfirmedLargeKey(null);
+            }}
             value={quantity}
-            onChange={setQuantity}
+            onChange={(nextValue) => {
+              setQuantity(nextValue);
+              setConfirmedLargeKey(null);
+            }}
             placeholder={batchPlaceholder}
             parsedResult={parsedResult}
+          />
+
+          <LargeWeightWarningBanner
+            warning={largeWarning}
+            confirmed={isLargeConfirmed}
+            onUseGrams={() => {
+              setWeightUnit("g");
+              writeStoredBatchUnit(stockItemId, "g");
+
+              if (
+                largeWarning !== null &&
+                largeWarning.suggestedGrams !== null
+              ) {
+                setQuantity(String(largeWarning.suggestedGrams));
+              }
+
+              setConfirmedLargeKey(null);
+            }}
+            onConfirmKg={() => {
+              setConfirmedLargeKey(activeLargeKey);
+            }}
           />
 
           <div className="space-y-1">
@@ -346,7 +602,10 @@ export const LogBatchDialog = ({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button
+              type="submit"
+              disabled={mutation.isPending || isBlockedByLargeWarning}
+            >
               {mutation.isPending ? "Saving..." : "Log batch"}
             </Button>
           </DialogFooter>
@@ -386,6 +645,10 @@ export const AdjustStockDialog = ({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const [confirmedLargeKey, setConfirmedLargeKey] = useState<string | null>(
+    null
+  );
+
   const selectedItem = items.find((item) => String(item.id) === stockItemId);
 
   const parsedResult =
@@ -394,6 +657,23 @@ export const AdjustStockDialog = ({
       : parseStockQuantityInput(delta, selectedItem.unit, weightUnit, {
           allowNegative: true,
         });
+
+  const largeWarning = getLargeWeightWarning(
+    selectedItem?.unit,
+    weightUnit,
+    parsedResult
+  );
+
+  const activeLargeKey = makeLargeConfirmKey(
+    stockItemId,
+    weightUnit,
+    largeWarning
+  );
+
+  const isLargeConfirmed =
+    activeLargeKey !== null && confirmedLargeKey === activeLargeKey;
+
+  const isBlockedByLargeWarning = largeWarning !== null && !isLargeConfirmed;
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -423,6 +703,7 @@ export const AdjustStockDialog = ({
           stockItemId: parsedId,
           delta: parsedResult.value,
           note: trimmedNote,
+          confirmLarge: isLargeConfirmed ? true : undefined,
         },
       });
 
@@ -446,6 +727,11 @@ export const AdjustStockDialog = ({
 
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (isBlockedByLargeWarning) {
+      return;
+    }
+
     setError(null);
     mutation.mutate();
   };
@@ -478,6 +764,7 @@ export const AdjustStockDialog = ({
               value={stockItemId}
               onChange={(event) => {
                 setStockItemId(event.target.value);
+                setConfirmedLargeKey(null);
               }}
               required
             >
@@ -491,12 +778,38 @@ export const AdjustStockDialog = ({
             toggleAriaLabel="Adjustment weight unit"
             selectedItem={selectedItem}
             weightUnit={weightUnit}
-            onWeightUnitChange={setWeightUnit}
+            onWeightUnitChange={(nextUnit) => {
+              setWeightUnit(nextUnit);
+              setConfirmedLargeKey(null);
+            }}
             value={delta}
-            onChange={setDelta}
+            onChange={(nextValue) => {
+              setDelta(nextValue);
+              setConfirmedLargeKey(null);
+            }}
             placeholder={adjustPlaceholder}
             allowNegative
             parsedResult={parsedResult}
+          />
+
+          <LargeWeightWarningBanner
+            warning={largeWarning}
+            confirmed={isLargeConfirmed}
+            onUseGrams={() => {
+              setWeightUnit("g");
+
+              if (
+                largeWarning !== null &&
+                largeWarning.suggestedGrams !== null
+              ) {
+                setDelta(String(largeWarning.suggestedGrams));
+              }
+
+              setConfirmedLargeKey(null);
+            }}
+            onConfirmKg={() => {
+              setConfirmedLargeKey(activeLargeKey);
+            }}
           />
 
           <div className="space-y-1">
@@ -523,7 +836,10 @@ export const AdjustStockDialog = ({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button
+              type="submit"
+              disabled={mutation.isPending || isBlockedByLargeWarning}
+            >
               {mutation.isPending ? "Saving..." : "Save adjustment"}
             </Button>
           </DialogFooter>
@@ -568,50 +884,52 @@ export const ConvertStockDialog = ({
   const fromItem = items.find((item) => String(item.id) === fromStockItemId);
   const toItem = items.find((item) => String(item.id) === toStockItemId);
 
+  const fromParsed =
+    fromItem === undefined
+      ? null
+      : parseStockQuantityInput(fromQuantity, fromItem.unit, fromWeightUnit);
+
+  const toParsed =
+    toItem === undefined
+      ? null
+      : parseStockQuantityInput(toQuantity, toItem.unit, toWeightUnit);
+
+  const fromLarge = useLargeWeightConfirm(
+    fromStockItemId,
+    fromItem?.unit,
+    fromWeightUnit,
+    fromParsed
+  );
+
+  const toLarge = useLargeWeightConfirm(
+    toStockItemId,
+    toItem?.unit,
+    toWeightUnit,
+    toParsed
+  );
+
+  const isBlockedByLargeWarning = fromLarge.blocked || toLarge.blocked;
+
   const mutation = useMutation({
     mutationFn: async () => {
-      const fromId = Number(fromStockItemId);
-      const toId = Number(toStockItemId);
-
-      if (!Number.isInteger(fromId) || fromId <= 0 || fromItem === undefined) {
-        throw new Error("Select a source stock item");
-      }
-
-      if (!Number.isInteger(toId) || toId <= 0 || toItem === undefined) {
-        throw new Error("Select a target stock item");
-      }
-
-      if (fromId === toId) {
-        throw new Error("Source and target stock items must be different");
-      }
-
-      const fromParsed = parseStockQuantityInput(
-        fromQuantity,
-        fromItem.unit,
-        fromWeightUnit
-      );
-
-      if (!fromParsed.ok) {
-        throw new Error(`Source quantity: ${fromParsed.error}`);
-      }
-
-      const toParsed = parseStockQuantityInput(
-        toQuantity,
-        toItem.unit,
-        toWeightUnit
-      );
-
-      if (!toParsed.ok) {
-        throw new Error(`Target quantity: ${toParsed.error}`);
-      }
+      const validated = validateConvertPayload({
+        fromStockItemId,
+        toStockItemId,
+        fromItem,
+        toItem,
+        fromParsed,
+        toParsed,
+      });
 
       const res = await api.api.stock.convert.$post({
         json: {
-          fromStockItemId: fromId,
-          fromQuantity: fromParsed.value,
-          toStockItemId: toId,
-          toQuantity: toParsed.value,
+          fromStockItemId: validated.fromId,
+          fromQuantity: validated.fromQuantity,
+          toStockItemId: validated.toId,
+          toQuantity: validated.toQuantity,
           note: note.trim() || null,
+          confirmLarge:
+            fromLarge.confirmed || toLarge.confirmed ? true : undefined,
         },
       });
 
@@ -635,6 +953,11 @@ export const ConvertStockDialog = ({
 
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (isBlockedByLargeWarning) {
+      return;
+    }
+
     setError(null);
     mutation.mutate();
   };
@@ -653,75 +976,132 @@ export const ConvertStockDialog = ({
         <form onSubmit={handleSubmit} className="space-y-4">
           <ErrorBanner message={error} />
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor="convert-from-item">From item (−)</Label>
-              <NativeSelect
-                id="convert-from-item"
-                value={fromStockItemId}
-                onChange={(event) => {
-                  const nextFrom = event.target.value;
-                  setFromStockItemId(nextFrom);
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="convert-from-item">From item (−)</Label>
+                <NativeSelect
+                  id="convert-from-item"
+                  value={fromStockItemId}
+                  onChange={(event) => {
+                    const nextFrom = event.target.value;
+                    setFromStockItemId(nextFrom);
+                    fromLarge.reset();
 
-                  if (nextFrom === toStockItemId) {
-                    const fallback = items.find(
-                      (item) => String(item.id) !== nextFrom
-                    );
+                    if (nextFrom === toStockItemId) {
+                      const fallback = items.find(
+                        (item) => String(item.id) !== nextFrom
+                      );
 
-                    setToStockItemId(
-                      fallback === undefined ? "" : String(fallback.id)
-                    );
-                  }
+                      setToStockItemId(
+                        fallback === undefined ? "" : String(fallback.id)
+                      );
+                      toLarge.reset();
+                    }
+                  }}
+                  required
+                >
+                  <StockItemOptions items={items} />
+                </NativeSelect>
+              </div>
+              <StockQuantityInput
+                id="convert-from-qty"
+                labelPrefix="Qty"
+                toggleAriaLabel="Source weight unit"
+                selectedItem={fromItem}
+                weightUnit={fromWeightUnit}
+                onWeightUnitChange={(nextUnit) => {
+                  setFromWeightUnit(nextUnit);
+                  fromLarge.reset();
                 }}
-                required
-              >
-                <StockItemOptions items={items} />
-              </NativeSelect>
+                value={fromQuantity}
+                onChange={(nextValue) => {
+                  setFromQuantity(nextValue);
+                  fromLarge.reset();
+                }}
+                placeholder={fromWeightUnit === "kg" ? "e.g. 1.5" : "e.g. 1"}
+              />
             </div>
-            <StockQuantityInput
-              id="convert-from-qty"
-              labelPrefix="Qty"
-              toggleAriaLabel="Source weight unit"
-              selectedItem={fromItem}
-              weightUnit={fromWeightUnit}
-              onWeightUnitChange={setFromWeightUnit}
-              value={fromQuantity}
-              onChange={setFromQuantity}
-              placeholder={fromWeightUnit === "kg" ? "e.g. 1.5" : "e.g. 1"}
+            <LargeWeightWarningBanner
+              warning={fromLarge.warning}
+              confirmed={fromLarge.confirmed}
+              onUseGrams={() => {
+                setFromWeightUnit("g");
+
+                if (
+                  fromLarge.warning !== null &&
+                  fromLarge.warning.suggestedGrams !== null
+                ) {
+                  setFromQuantity(String(fromLarge.warning.suggestedGrams));
+                }
+
+                fromLarge.reset();
+              }}
+              onConfirmKg={() => {
+                fromLarge.confirm();
+              }}
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor="convert-to-item">To item (+)</Label>
-              <NativeSelect
-                id="convert-to-item"
-                value={toStockItemId}
-                onChange={(event) => {
-                  setToStockItemId(event.target.value);
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="convert-to-item">To item (+)</Label>
+                <NativeSelect
+                  id="convert-to-item"
+                  value={toStockItemId}
+                  onChange={(event) => {
+                    setToStockItemId(event.target.value);
+                    toLarge.reset();
+                  }}
+                  required
+                >
+                  <StockItemOptions
+                    items={items}
+                    excludeId={
+                      fromStockItemId.length > 0
+                        ? Number(fromStockItemId)
+                        : undefined
+                    }
+                  />
+                </NativeSelect>
+              </div>
+              <StockQuantityInput
+                id="convert-to-qty"
+                labelPrefix="Qty"
+                toggleAriaLabel="Target weight unit"
+                selectedItem={toItem}
+                weightUnit={toWeightUnit}
+                onWeightUnitChange={(nextUnit) => {
+                  setToWeightUnit(nextUnit);
+                  toLarge.reset();
                 }}
-                required
-              >
-                <StockItemOptions
-                  items={items}
-                  excludeId={
-                    fromStockItemId.length > 0
-                      ? Number(fromStockItemId)
-                      : undefined
-                  }
-                />
-              </NativeSelect>
+                value={toQuantity}
+                onChange={(nextValue) => {
+                  setToQuantity(nextValue);
+                  toLarge.reset();
+                }}
+                placeholder={toWeightUnit === "kg" ? "e.g. 0.85" : "e.g. 2"}
+              />
             </div>
-            <StockQuantityInput
-              id="convert-to-qty"
-              labelPrefix="Qty"
-              toggleAriaLabel="Target weight unit"
-              selectedItem={toItem}
-              weightUnit={toWeightUnit}
-              onWeightUnitChange={setToWeightUnit}
-              value={toQuantity}
-              onChange={setToQuantity}
-              placeholder={toWeightUnit === "kg" ? "e.g. 0.85" : "e.g. 2"}
+            <LargeWeightWarningBanner
+              warning={toLarge.warning}
+              confirmed={toLarge.confirmed}
+              onUseGrams={() => {
+                setToWeightUnit("g");
+
+                if (
+                  toLarge.warning !== null &&
+                  toLarge.warning.suggestedGrams !== null
+                ) {
+                  setToQuantity(String(toLarge.warning.suggestedGrams));
+                }
+
+                toLarge.reset();
+              }}
+              onConfirmKg={() => {
+                toLarge.confirm();
+              }}
             />
           </div>
 
@@ -748,7 +1128,10 @@ export const ConvertStockDialog = ({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button
+              type="submit"
+              disabled={mutation.isPending || isBlockedByLargeWarning}
+            >
               {mutation.isPending ? "Converting..." : "Convert stock"}
             </Button>
           </DialogFooter>

@@ -14,6 +14,7 @@ export const logBatchSchema = z.object({
     .int("Quantity must be a whole number")
     .min(1, "Batch quantity must be at least 1"),
   note: optionalTrimmedNote,
+  confirmLarge: z.boolean().optional(),
 });
 
 export const adjustStockSchema = z.object({
@@ -23,6 +24,7 @@ export const adjustStockSchema = z.object({
     .int("Adjustment must be a whole number")
     .refine((value) => value !== 0, "Adjustment cannot be zero"),
   note: z.string().trim().min(1, "Note is required for stock adjustments"),
+  confirmLarge: z.boolean().optional(),
 });
 
 export const convertStockSchema = z
@@ -38,6 +40,7 @@ export const convertStockSchema = z
       .int("Target quantity must be a whole number")
       .min(1, "Target quantity must be at least 1"),
     note: optionalTrimmedNote,
+    confirmLarge: z.boolean().optional(),
   })
   .refine((data) => data.fromStockItemId !== data.toStockItemId, {
     message: "Source and target stock items must be different",
