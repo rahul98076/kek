@@ -164,6 +164,8 @@ export type PrepPackContributorData =
 
 export type PrepContainerTotalData = PrepResponse["containerTotals"][number];
 
+export type PrepUnlinkedLineData = PrepResponse["unlinkedLines"][number];
+
 export type ReportsSummaryResponse = ReportsResponse;
 
 export type ReportItemRowData = ReportsResponse["byItem"][number];

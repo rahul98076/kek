@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangleIcon,
   ArrowLeftIcon,
   BanIcon,
   CheckCheckIcon,
@@ -353,7 +354,14 @@ const OrderItemsCard = ({
                       </span>
                     ))}
                   </div>
-                ) : null}
+                ) : (
+                  <p className="flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-200">
+                    <AlertTriangleIcon className="size-3.5 shrink-0" />
+                    <span>
+                      Not counted in Prep. Edit the order to link a stock item.
+                    </span>
+                  </p>
+                )}
 
                 {hasText(line.notes) ? (
                   <p className="text-muted-foreground text-xs">

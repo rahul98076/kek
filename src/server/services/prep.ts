@@ -5,6 +5,7 @@ import {
   todayInKolkata,
 } from "../../shared/order-logic";
 import {
+  collectUnlinkedPrepLines,
   computeDefaultPrepRange,
   computePrepBoxes,
   computePrepPacks,
@@ -20,6 +21,8 @@ import type {
   PrepPackProductRow,
   PrepRange,
   PrepRow,
+  PrepUnlinkedLine,
+  PrepUnlinkedLineInput,
 } from "../../shared/prep";
 import type { Db } from "../db/client";
 import {
@@ -53,6 +56,7 @@ export interface PrepSummaryData {
   boxSummary: PrepBoxSummary;
   packs: PrepPackProductRow[];
   containerTotals: PrepContainerTotal[];
+  unlinkedLines: PrepUnlinkedLine[];
 }
 
 export type PrepSummaryResult =
@@ -69,6 +73,7 @@ type ReadTx = Pick<Db, "select">;
 interface PrepScopeLinesResult {
   boxLines: PrepBoxLineInput[];
   packLines: PrepPackLineInput[];
+  unlinkedCandidates: PrepUnlinkedLineInput[];
 }
 
 const loadPrepScopeLines = (
@@ -197,8 +202,22 @@ const loadPrepScopeLines = (
 
   const boxLines: PrepBoxLineInput[] = [];
   const packLines: PrepPackLineInput[] = [];
+  const unlinkedCandidates: PrepUnlinkedLineInput[] = [];
 
   for (const entry of scopeLinesById.values()) {
+    unlinkedCandidates.push({
+      lineId: entry.lineId,
+      orderId: entry.orderId,
+      orderNo: entry.orderNo,
+      customerName: entry.customerName,
+      orderStatus: entry.orderStatus,
+      dueOn: entry.dueOn,
+      isPacked: entry.isPacked,
+      nameSnapshot: entry.nameSnapshot,
+      quantity: entry.quantity,
+      componentCount: entry.componentStockItemIds.length,
+    });
+
     const egglessMode = classifyLineEgglessMode({
       isEggless: entry.isEggless,
       components: entry.componentStockItemIds.map((stockItemId) => ({
@@ -256,7 +275,7 @@ const loadPrepScopeLines = (
     });
   }
 
-  return { boxLines, packLines };
+  return { boxLines, packLines, unlinkedCandidates };
 };
 
 export const getPrepSummary = (
@@ -449,12 +468,15 @@ export const getPrepSummary = (
         range,
       });
 
-      const { boxLines, packLines } = loadPrepScopeLines(tx, {
-        activeSeasonId: activeSeason?.id ?? null,
-        range,
-        stockItemIsEgglessById,
-        stockIdsWithCounterpart,
-      });
+      const { boxLines, packLines, unlinkedCandidates } = loadPrepScopeLines(
+        tx,
+        {
+          activeSeasonId: activeSeason?.id ?? null,
+          range,
+          stockItemIsEgglessById,
+          stockIdsWithCounterpart,
+        }
+      );
 
       const boxResult = computePrepBoxes({
         lines: boxLines,
@@ -466,6 +488,8 @@ export const getPrepSummary = (
         range,
         activeSeason?.id ?? null
       );
+
+      const unlinkedLines = collectUnlinkedPrepLines(unlinkedCandidates, range);
 
       const mergedDates = [
         ...new Set([...table.dates, ...boxResult.dates]),
@@ -485,6 +509,7 @@ export const getPrepSummary = (
           boxSummary: boxResult.boxSummary,
           packs: packsResult.packGroups,
           containerTotals: packsResult.containerTotals,
+          unlinkedLines,
         },
       };
     },

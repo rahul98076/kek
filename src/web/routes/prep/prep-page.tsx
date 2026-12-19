@@ -7,7 +7,7 @@ import {
   RotateCcwIcon,
 } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { EgglessBadge } from "@/components/status-badges";
 import { Badge } from "@/components/ui/badge";
@@ -1013,6 +1013,35 @@ const PrepStatusBanners = ({
         <span>
           Unpacked lines due before {formatCompactDate(data.range.from)} are
           shown in the Overdue column and included in Needed.
+        </span>
+      </output>
+    ) : null}
+
+    {data !== undefined && data.unlinkedLines.length > 0 ? (
+      <output className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200 print:rounded-none print:border-black print:bg-white print:px-2 print:py-1 print:text-xs print:text-black">
+        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 print:size-3.5" />
+        <span>
+          <strong>
+            {data.unlinkedLines.length}{" "}
+            {data.unlinkedLines.length === 1 ? "item" : "items"} not counted:
+          </strong>{" "}
+          {data.unlinkedLines.map((item, index) => (
+            <Fragment key={item.lineId}>
+              {index > 0 ? ", " : null}
+              {item.quantity > 1
+                ? `${item.quantity} × ${item.nameSnapshot}`
+                : item.nameSnapshot}{" "}
+              (
+              <Link
+                to={`/orders/${item.orderId}`}
+                className="font-mono text-xs font-semibold underline underline-offset-2"
+              >
+                {item.orderNo}
+              </Link>
+              )
+            </Fragment>
+          ))}
+          . Link a stock item.
         </span>
       </output>
     ) : null}

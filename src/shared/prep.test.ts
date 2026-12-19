@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   collectContributorsUpToDate,
   collectDayOverviewOrders,
+  collectUnlinkedPrepLines,
   computeDefaultPrepRange,
   computePrepBoxes,
   computePrepPacks,
@@ -15,6 +16,7 @@ import type {
   PrepOrderLineInput,
   PrepPackLineInput,
   PrepStockItemInput,
+  PrepUnlinkedLineInput,
 } from "./prep";
 
 const STOCK_ITEMS: PrepStockItemInput[] = [
@@ -1648,5 +1650,126 @@ describe("computePrepPacks", () => {
     expect(() =>
       computePrepPacks([], { from: "2026-12-25", to: "2026-12-18" }, 1)
     ).toThrow(RangeError);
+  });
+});
+
+describe("collectUnlinkedPrepLines", () => {
+  it("returns open unpacked lines with zero components in range or overdue, sorted by dueOn then orderNo", () => {
+    const lines: PrepUnlinkedLineInput[] = [
+      {
+        lineId: 1,
+        orderId: 10,
+        orderNo: "XMAS26-010",
+        customerName: "Asha",
+        orderStatus: "open",
+        dueOn: "2026-12-20",
+        isPacked: false,
+        nameSnapshot: "Christmas chocolate 1 kg",
+        quantity: 1,
+        componentCount: 0,
+      },
+      {
+        lineId: 2,
+        orderId: 11,
+        orderNo: "XMAS26-005",
+        customerName: "Bina",
+        orderStatus: "open",
+        dueOn: "2026-12-15",
+        isPacked: false,
+        nameSnapshot: "Ribbon basket",
+        quantity: 2,
+        componentCount: 0,
+      },
+      // Excluded: has components
+      {
+        lineId: 3,
+        orderId: 12,
+        orderNo: "XMAS26-012",
+        customerName: "Cara",
+        orderStatus: "open",
+        dueOn: "2026-12-19",
+        isPacked: false,
+        nameSnapshot: "Marzipan 1/2 kg",
+        quantity: 1,
+        componentCount: 1,
+      },
+      // Excluded: already packed
+      {
+        lineId: 4,
+        orderId: 13,
+        orderNo: "XMAS26-013",
+        customerName: "Dev",
+        orderStatus: "open",
+        dueOn: "2026-12-19",
+        isPacked: true,
+        nameSnapshot: "Gift card",
+        quantity: 1,
+        componentCount: 0,
+      },
+      // Excluded: completed or cancelled
+      {
+        lineId: 5,
+        orderId: 14,
+        orderNo: "XMAS26-014",
+        customerName: "Esha",
+        orderStatus: "completed",
+        dueOn: "2026-12-19",
+        isPacked: false,
+        nameSnapshot: "Custom hamper",
+        quantity: 1,
+        componentCount: 0,
+      },
+      {
+        lineId: 6,
+        orderId: 15,
+        orderNo: "XMAS26-015",
+        customerName: "Fay",
+        orderStatus: "cancelled",
+        dueOn: "2026-12-19",
+        isPacked: false,
+        nameSnapshot: "Cancelled item",
+        quantity: 1,
+        componentCount: 0,
+      },
+      // Excluded: due after range.to
+      {
+        lineId: 7,
+        orderId: 16,
+        orderNo: "XMAS26-016",
+        customerName: "Gita",
+        orderStatus: "open",
+        dueOn: "2026-12-26",
+        isPacked: false,
+        nameSnapshot: "Future custom item",
+        quantity: 1,
+        componentCount: 0,
+      },
+    ];
+
+    const result = collectUnlinkedPrepLines(lines, {
+      from: "2026-12-18",
+      to: "2026-12-25",
+    });
+
+    expect(result).toEqual([
+      {
+        lineId: 2,
+        orderId: 11,
+        orderNo: "XMAS26-005",
+        customerName: "Bina",
+        dueOn: "2026-12-15",
+        nameSnapshot: "Ribbon basket",
+        quantity: 2,
+      },
+      {
+        lineId: 1,
+        orderId: 10,
+        orderNo: "XMAS26-010",
+        customerName: "Asha",
+        dueOn: "2026-12-20",
+        nameSnapshot: "Christmas chocolate 1 kg",
+        quantity: 1,
+      },
+    ]);
   });
 });

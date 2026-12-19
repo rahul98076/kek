@@ -1052,6 +1052,82 @@ export interface PrepPacksResult {
   containerTotals: PrepContainerTotal[];
 }
 
+export interface PrepUnlinkedLine {
+  lineId: number;
+  orderId: number;
+  orderNo: string;
+  customerName: string;
+  dueOn: string;
+  nameSnapshot: string;
+  quantity: number;
+}
+
+export interface PrepUnlinkedLineInput {
+  lineId: number;
+  orderId: number;
+  orderNo: string;
+  customerName: string;
+  orderStatus: OrderStatus;
+  dueOn: string;
+  isPacked: boolean;
+  nameSnapshot: string;
+  quantity: number;
+  componentCount: number;
+}
+
+/**
+ * Collects open, unpacked order lines due on or before `range.to` (including
+ * overdue lines due before `range.from`) that have zero linked stock components.
+ */
+export const collectUnlinkedPrepLines = (
+  lines: readonly PrepUnlinkedLineInput[],
+  range: PrepRange
+): PrepUnlinkedLine[] => {
+  if (range.from > range.to) {
+    throw new RangeError("Prep range start date must be on or before end date");
+  }
+
+  const unlinked: PrepUnlinkedLine[] = [];
+
+  for (const line of lines) {
+    if (
+      line.orderStatus !== "open" ||
+      line.isPacked ||
+      line.dueOn > range.to ||
+      line.componentCount > 0 ||
+      line.quantity <= 0
+    ) {
+      continue;
+    }
+
+    unlinked.push({
+      lineId: line.lineId,
+      orderId: line.orderId,
+      orderNo: line.orderNo,
+      customerName: line.customerName,
+      dueOn: line.dueOn,
+      nameSnapshot: line.nameSnapshot,
+      quantity: line.quantity,
+    });
+  }
+
+  return unlinked.toSorted((left, right) => {
+    if (left.dueOn !== right.dueOn) {
+      return left.dueOn < right.dueOn ? -1 : 1;
+    }
+
+    if (left.orderNo !== right.orderNo) {
+      return left.orderNo < right.orderNo ? -1 : 1;
+    }
+
+    if (left.orderId !== right.orderId) {
+      return left.orderId - right.orderId;
+    }
+
+    return left.lineId - right.lineId;
+  });
+};
+
 interface PackLineIdentity {
   productKey: string;
   productName: string;
