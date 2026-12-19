@@ -121,6 +121,19 @@ Adding kek to your Home Screen lets you open it like a normal app.
 
 ## 7. Pack an order and print its slip
 
+### Pack many orders at once (Packing)
+
+1. Open **Packing** from the sidebar on a computer or from **More → Packing** on a phone.
+2. Pick a date preset (**Today**, **Tomorrow**, **Next 7 days**, or **Whole season**) or enter a custom **From date** and **To date**.
+   Overdue open orders with unpacked items always appear with an **Overdue** badge.
+3. Narrow the list with **Not packed yet**, **Eggless only**, **Boxes only**, or the search box.
+4. In **Cards** view, tick each item as you pack it or tap **Pack all** on an order card.
+   Edited assorted boxes and custom boxes show their changes or contents right under the item name.
+5. Switch to **Grid** view on a computer to see all orders and menu items side by side with **To pack** totals at the bottom, or tap **Print** for a clean packing list.
+6. From **Prep → By pack**, tap any item count and choose **Open in Packing** to see only the orders that need that pack size.
+
+### Pack a single order and print slips
+
 1. Open the order from **Orders** or **Calendar**.
 2. In the **Items** card, tick the checkbox next to each item as you pack it.
    Or tap **Pack all** to pack every remaining item at once.

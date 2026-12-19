@@ -2,6 +2,13 @@
 
 Plain-English notes for every update to kek, newest first.
 
+## 2026.12.19 — Packing screen and safer kg entries
+
+- Added a **Packing** screen (**More → Packing** on phones) with phone-friendly **Cards** to tick off items as you pack, plus a printable **Grid** view with to-pack totals.
+- Tap any pack count in **Prep → By pack** and choose **Open in Packing** to jump straight to the orders that need that item and size.
+- **Inventory** now warns and asks you to confirm before saving large kg entries (100 kg or more), remembers your last g/kg choice per item in **Log batch**, and flags very large on-hand weights on **Inventory** and **Prep**.
+- **Prep** and order pages now warn you when a custom item has no linked stock item so nothing is missed from kitchen totals.
+
 ## 2026.12.16 — By pack view on Prep
 
 - **Prep** now has a **By pack** tab that shows exact pack counts for each item and size, such as `1/4 kg`, `1/2 kg`, and `1 kg`.

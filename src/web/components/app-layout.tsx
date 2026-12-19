@@ -6,6 +6,7 @@ import {
   ChefHatIcon,
   EllipsisIcon,
   Loader2Icon,
+  PackageCheckIcon,
   PackageIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -50,6 +51,7 @@ const NAV_ITEMS = [
   { to: "/orders", label: "Orders", icon: ShoppingBagIcon },
   { to: "/calendar", label: "Calendar", icon: CalendarIcon },
   { to: "/prep", label: "Prep", icon: ChefHatIcon },
+  { to: "/packing", label: "Packing", icon: PackageCheckIcon },
   { to: "/inventory", label: "Inventory", icon: PackageIcon },
   { to: "/menu", label: "Menu", icon: UtensilsCrossedIcon },
   { to: "/customers", label: "Customers", icon: UsersIcon },
@@ -60,6 +62,7 @@ const NAV_ITEMS = [
 ] as const;
 
 const MORE_NAV_ITEMS = [
+  { to: "/packing", label: "Packing", icon: PackageCheckIcon },
   { to: "/inventory", label: "Inventory", icon: PackageIcon },
   { to: "/menu", label: "Menu", icon: UtensilsCrossedIcon },
   { to: "/customers", label: "Customers", icon: UsersIcon },

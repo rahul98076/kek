@@ -6,6 +6,7 @@ import type {
   StockGroup,
   StockUnit,
 } from "./domain";
+import { isValidIsoDate } from "./menu";
 import { addDaysIso } from "./order-logic";
 import { computeLineStockNeeds } from "./stock-logic";
 import type { StockComponentQuantity } from "./stock-logic";
@@ -230,6 +231,43 @@ export const computeDefaultPrepRange = (
     from: today,
     to: candidateTo < today ? today : candidateTo,
   };
+};
+
+export const parseIsoDateRangeParams = (
+  fromRaw: string | null,
+  toRaw: string | null
+): PrepRange | null => {
+  if (fromRaw === null || toRaw === null) {
+    return null;
+  }
+
+  const from = fromRaw.trim();
+  const to = toRaw.trim();
+
+  if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) {
+    return null;
+  }
+
+  return { from, to };
+};
+
+export const computeWholeSeasonRange = (input: {
+  activeSeason: { startsOn: string | null; endsOn: string | null } | null;
+  defaultRange: PrepRange;
+}): PrepRange | null => {
+  if (input.activeSeason === null) {
+    return null;
+  }
+
+  const from = input.activeSeason.startsOn ?? input.defaultRange.from;
+  const seasonEnd = input.activeSeason.endsOn;
+
+  const to =
+    seasonEnd !== null && seasonEnd > input.defaultRange.to
+      ? seasonEnd
+      : input.defaultRange.to;
+
+  return { from, to: to < from ? from : to };
 };
 
 interface MutableCell {
@@ -1128,7 +1166,7 @@ export const collectUnlinkedPrepLines = (
   });
 };
 
-interface PackLineIdentity {
+export interface PackLineIdentity {
   productKey: string;
   productName: string;
   category: ProductCategory;
@@ -1207,7 +1245,20 @@ const normalizeMenuBoxProductName = (raw: string): string => {
   return normalized.length > 0 ? normalized : "Assorted Box";
 };
 
-const getPackLineIdentity = (line: PrepPackLineInput): PackLineIdentity => {
+export const getPackLineIdentity = (
+  line: Pick<
+    PrepPackLineInput,
+    | "variantId"
+    | "productName"
+    | "productCategory"
+    | "productSortOrder"
+    | "variantLabel"
+    | "variantSortOrder"
+    | "nameSnapshot"
+    | "isCustomBox"
+    | "egglessMode"
+  >
+): PackLineIdentity => {
   const snapshotTrimmed = line.nameSnapshot.trim();
   const isBoxProduct = line.productCategory === "box" || line.isCustomBox;
 

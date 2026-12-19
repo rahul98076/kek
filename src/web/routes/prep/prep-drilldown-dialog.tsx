@@ -1,7 +1,9 @@
+import { PackageCheckIcon } from "lucide-react";
 import { Link } from "react-router";
 
 import { EgglessBadge } from "@/components/status-badges";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -113,6 +115,7 @@ const MixedBoxBadge = () => (
 interface PrepDrilldownDialogProps {
   target: PrepDrilldownTarget | null;
   rangeFrom: string;
+  rangeTo: string;
   onClose: () => void;
 }
 
@@ -487,10 +490,12 @@ const DayDrilldownContent = ({
 const PackDrilldownContent = ({
   target,
   rangeFrom,
+  rangeTo,
   onClose,
 }: {
   target: PrepPackDrilldownTarget;
   rangeFrom: string;
+  rangeTo: string;
   onClose: () => void;
 }) => {
   const { product, size } = target;
@@ -500,6 +505,16 @@ const PackDrilldownContent = ({
     isBox && (size.egglessToPack > 0 || size.mixedToPack > 0);
 
   const showSeasonTotal = size.seasonTotal !== size.toPack;
+
+  const packingParams = new URLSearchParams();
+
+  if (rangeFrom.length > 0 && rangeTo.length > 0) {
+    packingParams.set("from", rangeFrom);
+    packingParams.set("to", rangeTo);
+  }
+
+  packingParams.set("item", size.key);
+  const packingUrl = `/packing?${packingParams.toString()}`;
 
   return (
     <>
@@ -615,9 +630,17 @@ const PackDrilldownContent = ({
         })}
       </div>
 
-      <div className="border-border flex items-center justify-between border-t pt-3 text-sm font-semibold">
-        <span>Total</span>
-        <span className="font-mono">{formatPackCount(size.toPack)}</span>
+      <div className="border-border flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm font-semibold">
+        <div className="flex items-center gap-2">
+          <span>Total:</span>
+          <span className="font-mono">{formatPackCount(size.toPack)}</span>
+        </div>
+        <Button size="sm" variant="outline" asChild>
+          <Link to={packingUrl} onClick={onClose}>
+            <PackageCheckIcon className="size-3.5" />
+            Open in Packing
+          </Link>
+        </Button>
       </div>
     </>
   );
@@ -626,6 +649,7 @@ const PackDrilldownContent = ({
 export const PrepDrilldownDialog = ({
   target,
   rangeFrom,
+  rangeTo,
   onClose,
 }: PrepDrilldownDialogProps) => {
   const renderContent = () => {
@@ -658,6 +682,7 @@ export const PrepDrilldownDialog = ({
         <PackDrilldownContent
           target={target}
           rangeFrom={rangeFrom}
+          rangeTo={rangeTo}
           onClose={onClose}
         />
       );

@@ -94,6 +94,8 @@ type DuplicateCheckResponse = InferResponseType<
 
 type PrepResponse = InferResponseType<typeof api.api.prep.$get, 200>;
 
+type PackingResponse = InferResponseType<typeof api.api.packing.$get, 200>;
+
 type ReportsResponse = InferResponseType<typeof api.api.reports.$get, 200>;
 
 type BackupsListResponse = InferResponseType<typeof api.api.backups.$get, 200>;
@@ -166,6 +168,12 @@ export type PrepContainerTotalData = PrepResponse["containerTotals"][number];
 
 export type PrepUnlinkedLineData = PrepResponse["unlinkedLines"][number];
 
+export type PackingSummaryResponse = PackingResponse;
+
+export type PackingOrderData = PackingResponse["orders"][number];
+
+export type PackingLineData = PackingOrderData["lines"][number];
+
 export type ReportsSummaryResponse = ReportsResponse;
 
 export type ReportItemRowData = ReportsResponse["byItem"][number];
@@ -237,6 +245,12 @@ export const prepQueryKeys = {
   all: ["prep"] as const,
   table: (from: string | null, to: string | null) =>
     ["prep", "table", from ?? "default", to ?? "default"] as const,
+};
+
+export const packingQueryKeys = {
+  all: ["orders", "packing"] as const,
+  list: (from: string | null, to: string | null) =>
+    ["orders", "packing", from ?? "default", to ?? "default"] as const,
 };
 
 export interface ReportFilters {

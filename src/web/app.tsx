@@ -15,6 +15,7 @@ import { MenuPage } from "@/routes/menu/menu-page";
 import { OrderDetailPage } from "@/routes/orders/order-detail-page";
 import { OrderFormPage } from "@/routes/orders/order-form-page";
 import { OrdersPage } from "@/routes/orders/orders-page";
+import { PackingPage } from "@/routes/packing/packing-page";
 import { PrepPage } from "@/routes/prep/prep-page";
 import { PrintSlipsPage } from "@/routes/print/print-slips-page";
 import { ReportsPage } from "@/routes/reports/reports-page";
@@ -74,6 +75,7 @@ export const App = () => {
             <Route path="orders/:id/edit" element={<OrderFormPage />} />
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="prep" element={<PrepPage />} />
+            <Route path="packing" element={<PackingPage />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="menu" element={<MenuPage />} />
             <Route path="customers" element={<CustomersPage />} />

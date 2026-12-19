@@ -4,18 +4,16 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   PrinterIcon,
-  RotateCcwIcon,
 } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
+import { DateRangeControls } from "@/components/date-range-controls";
 import { EgglessBadge } from "@/components/status-badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { api, prepQueryKeys, readApiError } from "@/lib/api";
 import type { PrepRowData, PrepSummaryResponse } from "@/lib/api";
 import { formatCompactDate, formatQuantity } from "@/lib/format";
@@ -25,13 +23,14 @@ import { ErrorBanner } from "@/routes/menu/form-controls";
 
 import { STOCK_GROUPS } from "../../../shared/domain";
 import type { StockGroup } from "../../../shared/domain";
-import { isValidIsoDate } from "../../../shared/menu";
-import { addDaysIso, todayInKolkata } from "../../../shared/order-logic";
 import {
   collectContributorsUpToDate,
   collectDayOverviewOrders,
   computePrepRunningTotals,
+  computeWholeSeasonRange,
+  parseIsoDateRangeParams,
 } from "../../../shared/prep";
+import type { PrepRange } from "../../../shared/prep";
 import { isLargeGramOnHand } from "../../../shared/stock-logic";
 import { PrepBoxesCard } from "./prep-boxes-card";
 import { PrepByDayView } from "./prep-by-day-view";
@@ -68,35 +67,12 @@ const writeStoredPrepView = (view: PrepViewMode): void => {
   }
 };
 
-interface CustomRange {
-  from: string;
-  to: string;
-}
-
 const parsePrepViewParam = (raw: string | null): PrepViewMode | null => {
   if (raw === "by-day" || raw === "by-item" || raw === "by-pack") {
     return raw;
   }
 
   return null;
-};
-
-const parsePrepRangeParams = (
-  fromRaw: string | null,
-  toRaw: string | null
-): CustomRange | null => {
-  if (fromRaw === null || toRaw === null) {
-    return null;
-  }
-
-  const from = fromRaw.trim();
-  const to = toRaw.trim();
-
-  if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) {
-    return null;
-  }
-
-  return { from, to };
 };
 
 type ItemDrilldownScope =
@@ -354,24 +330,6 @@ const resolveDrilldownTarget = (
     total: amount,
     contributors: row.contributorsByDate[date] ?? [],
   };
-};
-
-const computeWholeSeasonRange = (
-  data: PrepSummaryResponse
-): CustomRange | null => {
-  if (data.activeSeason === null) {
-    return null;
-  }
-
-  const from = data.activeSeason.startsOn ?? data.defaultRange.from;
-  const seasonEnd = data.activeSeason.endsOn;
-
-  const to =
-    seasonEnd !== null && seasonEnd > data.defaultRange.to
-      ? seasonEnd
-      : data.defaultRange.to;
-
-  return { from, to: to < from ? from : to };
 };
 
 interface DesktopPrepTableProps {
@@ -818,9 +776,9 @@ interface PrepControlsCardProps {
   hasCustomRange: boolean;
   isDefaultRange: boolean;
   showNoDemand: boolean;
-  wholeSeasonRange: CustomRange | null;
+  wholeSeasonRange: PrepRange | null;
   onChangeViewMode: (view: PrepViewMode) => void;
-  onChangeRange: (range: CustomRange | null) => void;
+  onChangeRange: (range: PrepRange | null) => void;
   onChangeShowNoDemand: (checked: boolean) => void;
 }
 
@@ -894,113 +852,15 @@ const PrepControlsCard = ({
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="space-y-1">
-          <Label htmlFor="prep-from-date" className="text-xs">
-            From date
-          </Label>
-          <Input
-            id="prep-from-date"
-            type="date"
-            value={effectiveFrom}
-            onChange={(event) => {
-              const nextFrom = event.target.value;
-
-              if (nextFrom.length === 0) {
-                return;
-              }
-
-              const currentTo = effectiveTo.length > 0 ? effectiveTo : nextFrom;
-
-              onChangeRange({
-                from: nextFrom,
-                to: nextFrom > currentTo ? nextFrom : currentTo,
-              });
-            }}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <Label htmlFor="prep-to-date" className="text-xs">
-            To date
-          </Label>
-          <Input
-            id="prep-to-date"
-            type="date"
-            value={effectiveTo}
-            onChange={(event) => {
-              const nextTo = event.target.value;
-
-              if (nextTo.length === 0) {
-                return;
-              }
-
-              const currentFrom =
-                effectiveFrom.length > 0 ? effectiveFrom : nextTo;
-
-              onChangeRange({
-                from: nextTo < currentFrom ? nextTo : currentFrom,
-                to: nextTo,
-              });
-            }}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-end gap-1.5 sm:col-span-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const today = todayInKolkata();
-
-              onChangeRange({ from: today, to: today });
-            }}
-          >
-            Today
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const today = todayInKolkata();
-
-              onChangeRange({
-                from: today,
-                to: addDaysIso(today, 6),
-              });
-            }}
-          >
-            Next 7 days
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={wholeSeasonRange === null}
-            onClick={() => {
-              if (wholeSeasonRange !== null) {
-                onChangeRange(wholeSeasonRange);
-              }
-            }}
-          >
-            Whole season
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={!hasCustomRange || isDefaultRange}
-            onClick={() => {
-              onChangeRange(null);
-            }}
-          >
-            <RotateCcwIcon className="size-3.5" />
-            Reset to default
-          </Button>
-        </div>
-      </div>
+      <DateRangeControls
+        idPrefix="prep"
+        effectiveFrom={effectiveFrom}
+        effectiveTo={effectiveTo}
+        hasCustomRange={hasCustomRange}
+        isDefaultRange={isDefaultRange}
+        wholeSeasonRange={wholeSeasonRange}
+        onChangeRange={onChangeRange}
+      />
 
       {viewMode === "by-item" ? (
         <div className="border-border flex flex-wrap items-center justify-between gap-2 border-t pt-3">
@@ -1276,8 +1136,8 @@ const usePrepUrlState = () => {
     () => parsePrepViewParam(searchParams.get("view")) ?? readStoredPrepView()
   );
 
-  const [customRange, setCustomRange] = useState<CustomRange | null>(() =>
-    parsePrepRangeParams(searchParams.get("from"), searchParams.get("to"))
+  const [customRange, setCustomRange] = useState<PrepRange | null>(() =>
+    parseIsoDateRangeParams(searchParams.get("from"), searchParams.get("to"))
   );
 
   const [drilldownSelection, setDrilldownSelection] =
@@ -1303,7 +1163,7 @@ const usePrepUrlState = () => {
     if (fromRaw === null && toRaw === null) {
       setCustomRange(null);
     } else {
-      const nextRange = parsePrepRangeParams(fromRaw, toRaw);
+      const nextRange = parseIsoDateRangeParams(fromRaw, toRaw);
 
       if (nextRange !== null) {
         setCustomRange(nextRange);
@@ -1416,7 +1276,7 @@ export const PrepPage = () => {
     setDrilldownSelection(null);
   }
 
-  const handleChangeRange = (nextRange: CustomRange | null) => {
+  const handleChangeRange = (nextRange: PrepRange | null) => {
     setCustomRange(nextRange);
     setDrilldownSelection(null);
   };
@@ -1488,6 +1348,7 @@ export const PrepPage = () => {
       <PrepDrilldownDialog
         target={drilldownTarget}
         rangeFrom={effectiveFrom}
+        rangeTo={effectiveTo}
         onClose={() => {
           setDrilldownSelection(null);
         }}
